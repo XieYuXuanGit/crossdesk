@@ -18,7 +18,7 @@
 
 namespace crossdesk {
 
-constexpr auto LOGGER_NAME = "crossdesk";
+constexpr auto LOGGER_NAME = "cross";
 
 void InitLogger(const std::string& log_dir,
                 const std::string& logger_name = LOGGER_NAME);

@@ -1,0 +1,3 @@
+#define CROSSDESK_FILE_DESCRIPTION "cross Privacy Cursor Helper"
+#define CROSSDESK_ORIGINAL_FILENAME "cross_privacy_cursor_helper.exe"
+#include "version_info.rcinc"
