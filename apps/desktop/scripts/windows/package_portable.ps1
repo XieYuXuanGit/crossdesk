@@ -43,6 +43,9 @@ try {
     Copy-Item -LiteralPath $driver -Destination (Join-Path $stage 'usbmmidd_v2') -Recurse
     Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination (Join-Path $stage 'LICENSE.txt')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README-portable.txt') -Destination (Join-Path $stage 'README.txt')
+    foreach($file in @('install-service.cmd','uninstall-service.cmd','manage-service.ps1')){
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $stage
+    }
     $manifest=[ordered]@{
         product='cross'; version=$version; architecture='x64'; portable=$true
         packaged_utc=[DateTime]::UtcNow.ToString('o'); source_revision=$revision
