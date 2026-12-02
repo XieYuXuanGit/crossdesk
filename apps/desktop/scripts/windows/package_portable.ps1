@@ -53,7 +53,18 @@ try {
         })
     }
     $manifest | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $stage 'package-manifest.json') -Encoding UTF8
-    Compress-Archive -LiteralPath $stage -DestinationPath $zip -CompressionLevel Optimal
+    # Windows PowerShell Compress-Archive writes backslash paths on some hosts.
+    # Explicit ZIP entry names keep the archive portable across extraction tools.
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive=[IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach($file in (Get-ChildItem $stage -Recurse -File)){
+            $entry='cross/'+$file.FullName.Substring($stage.Length+1).Replace('\','/')
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $archive, $file.FullName, $entry, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    } finally {$archive.Dispose()}
 
     # Verify the archive itself by extracting it and checking every payload hash.
     $check=Join-Path $work 'verify'
