@@ -3627,44 +3627,6 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    if root.update-available: FlatSurface {
-                        height: update-summary.preferred-height + 24px;
-                        background: WorkbenchStyle.field-surface;
-                        border-radius: UiRadius.control;
-                        outline-color: UiSurface.edge;
-                        update-summary := VerticalLayout {
-                            x: 12px; y: 12px; width: parent.width - 24px;
-                            height: self.preferred-height;
-                            padding: 0px; spacing: 10px;
-                            if root.update-available: HorizontalLayout {
-                                spacing: 12px;
-                                height: max(32px, version-link.preferred-height);
-                                Rectangle {
-                                    min-width: 0px; horizontal-stretch: 1;
-                                    accessible-role: button;
-                                    accessible-label: UiStrings.release-notes + " " + root.latest-version;
-                                    accessible-action-default => { version-touch.clicked(); }
-                                    version-link := Text {
-                                        width: parent.width; height: parent.height;
-                                        text: UiStrings.update-available + ": " + root.latest-version;
-                                        color: version-touch.has-hover ? #254cc0 : WorkbenchStyle.accent;
-                                        font-size: 13px; font-weight: 500; wrap: word-wrap;
-                                        vertical-alignment: center;
-                                    }
-                                    version-touch := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.about-open = false; root.update-open = true; }
-                                    }
-                                }
-                                SettingsButton {
-                                    width: max(116px, release-notes-button-metrics.preferred-width + 24px);
-                                    text: UiStrings.view-release-notes;
-                                    clicked => { root.about-open = false; root.update-open = true; }
-                                    release-notes-button-metrics := Text { visible: false; text: UiStrings.view-release-notes; font-size: 12px; }
-                                }
-                            }
-                        }
-                    }
                     if SponsorDirectory.special.length > 0: SpecialSponsorStrip {
                         active: root.window-active;
                         open-link(url) => { root.open-about-link(url); }
@@ -3706,31 +3668,9 @@ export component MainWindow inherits Window {
                 width: parent.width - 48px; height: self.preferred-height;
                 spacing: 16px;
                 SurfaceSeparator { height: 1px; outline-color: UiSurface.separator; }
-                if root.update-status-text != "": Text {
-                    text: root.update-status-text;
-                    color: root.update-check-status == UpdateCheckStatus.failed ? #b3261e
-                        : root.update-check-status == UpdateCheckStatus.up-to-date ? WorkbenchStyle.success : WorkbenchStyle.muted;
-                    font-size: 12px; wrap: word-wrap;
-                }
+                // Updates are managed by the owner of this private distribution.
                 HorizontalLayout {
                     alignment: end; spacing: 8px;
-                    if root.update-available: WorkbenchButton {
-                        width: max(80px, about-update-button-metrics.preferred-width + 24px);
-                        height: 32px;
-                        primary: true;
-                        text-size: 12px;
-                        text: root.update-action-text;
-                        enabled: !root.update-install-busy;
-                        clicked => { root.open-download(); root.about-open = false; root.update-open = true; }
-                        about-update-button-metrics := Text { visible: false; text: root.update-action-text; font-size: 12px; }
-                    }
-                    SettingsButton {
-                        width: max(116px, check-button-metrics.preferred-width + 24px);
-                        text: UiStrings.check-for-updates;
-                        enabled: root.update-check-status != UpdateCheckStatus.checking;
-                        clicked => { root.check-for-updates(); }
-                        check-button-metrics := Text { visible: false; text: UiStrings.check-for-updates; font-size: 12px; }
-                    }
                     SettingsButton { width: 80px; primary: true; text: UiStrings.ok; clicked => { root.about-open = false; } }
                 }
             }

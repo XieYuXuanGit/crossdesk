@@ -9,7 +9,8 @@ namespace crossdesk {
 using namespace std::chrono_literals;
 
 UpdateChecker::UpdateChecker(std::string current_version, Fetch fetch)
-    : current_version_(std::move(current_version)), fetch_(std::move(fetch)) {}
+    : current_version_(std::move(current_version)), fetch_(std::move(fetch)),
+      stopped_(!fetch_) {}
 
 UpdateChecker::~UpdateChecker() { Stop(); }
 

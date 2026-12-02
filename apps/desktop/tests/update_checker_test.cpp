@@ -30,6 +30,19 @@ bool Complete(UpdateChecker& checker, TimePoint now) {
   return Expect("worker finishes without blocking UI polling", false);
 }
 
+bool TestPrivateDistribution() {
+  UpdateChecker checker("1.7.7");
+  const TimePoint now{};
+  bool ok = Expect("startup does not schedule an update", !checker.Poll(now));
+  ok &= Expect("manual check stays disabled", !checker.RequestCheck(now));
+  ok &= Expect("wake and periodic ticks stay disabled", !checker.Poll(now + 48h));
+  ok &= Expect("no update status or metadata is published",
+               checker.status() == Status::Idle && !checker.latest() &&
+                   !checker.update_available());
+  ok &= Expect("direct public update lookup is disabled", !crossdesk::CheckUpdate());
+  return ok;
+}
+
 bool TestAsyncAndSchedule() {
   std::promise<void> release;
   const auto gate = release.get_future().share();
@@ -155,7 +168,8 @@ bool TestStopDuringFetch() {
 }  // namespace
 
 int main() {
-  bool ok = TestAsyncAndSchedule();
+  bool ok = TestPrivateDistribution();
+  ok &= TestAsyncAndSchedule();
   ok &= TestRetryAndCachedResult();
   ok &= TestStopDuringFetch();
   return ok ? 0 : 1;

@@ -28,8 +28,9 @@ class UpdateChecker {
   using Fetch = std::function<std::optional<VersionInfo>()>;
   enum class Status { Idle, Checking, UpToDate, Available, Failed };
 
-  explicit UpdateChecker(std::string current_version,
-                         Fetch fetch = CheckUpdate);
+  // Private builds have no default fetcher and never schedule network work.
+  // An explicit fetcher remains available for tests or a future private feed.
+  explicit UpdateChecker(std::string current_version, Fetch fetch = {});
   ~UpdateChecker();
 
   // Manual requests bypass the schedule, but share an already running check.
