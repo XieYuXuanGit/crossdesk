@@ -22,6 +22,7 @@ with tempfile.TemporaryDirectory(prefix='.management-',dir=out) as temporary:
     root=Path(temporary)/name;root.mkdir()
     targets=[('darwin','cross-management','darwin-amd64/cross-management'),
              ('linux','cross-management','linux-amd64/cross-management'),
+             ('windows','cross-management','windows-components/cross-management.exe'),
              ('windows','cross-tpm-check','windows-components/cross-tpm-check.exe'),
              ('windows','cross-tpm-bridge','windows-components/cross-tpm-bridge.exe')]
     for platform,target,relative in targets:
@@ -31,7 +32,8 @@ with tempfile.TemporaryDirectory(prefix='.management-',dir=out) as temporary:
     shutil.copytree(app/'web/dist',root/'web')
     shutil.copy2(app/'README.md',root/'README.md')
     shutil.copy2(repo/'LICENSE',root/'LICENSE.txt')
-    (root/'NOT-A-REMOTE-CLIENT.txt').write_text('Development management API and TPM components only.\nWindows controller/agent installers and private signaling integration are not implemented in this package.\nDo not distribute it as a working remote-control client.\n',encoding='utf-8')
+    shutil.copytree(repo/'docs/managed-platform',root/'docs')
+    (root/'NOT-A-REMOTE-CLIENT.txt').write_text('Development management API and TPM components only.\nWindows controller/agent installers and native client integration are not implemented in this package.\nDo not distribute it as a working remote-control client.\n',encoding='utf-8')
     notices=root/'third-party-licenses';notices.mkdir()
     raw=run([args.go,'list','-m','-json','all'],cwd=app/'server');decoder=json.JSONDecoder()
     while raw.strip():
@@ -45,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix='.management-',dir=out) as temporary:
     files=[]
     for file in sorted(root.rglob('*')):
         if file.is_file():files.append({'path':file.relative_to(root).as_posix(),'bytes':file.stat().st_size,'sha256':hashlib.sha256(file.read_bytes()).hexdigest()})
-    manifest={'kind':'management-development-preview','source_revision':revision,'remote_clients_ready':False,'windows_hardware_verified':False,'files':files}
+    manifest={'kind':'management-development-preview','source_revision':revision,'remote_clients_ready':False,'windows_tpm_positive_verified':False,'private_signaling_protocol_implemented':True,'files':files}
     (root/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     archive=out/(name+'.zip')
     with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as package:

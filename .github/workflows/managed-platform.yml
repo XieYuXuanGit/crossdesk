@@ -1,0 +1,82 @@
+name: Managed platform checks and development package
+on:
+  push:
+    branches: [feature/managed-platform]
+    paths: ['apps/management/**', 'docs/managed-platform/**', '.github/workflows/managed-platform.yml']
+  pull_request:
+    paths: ['apps/management/**', '.github/workflows/managed-platform.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: managed-platform-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: cross_test
+          POSTGRES_PASSWORD: ci-only-database-password
+          POSTGRES_DB: cross_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd 'pg_isready -U cross_test'
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CROSS_TEST_DATABASE_URL: postgres://cross_test:ci-only-database-password@127.0.0.1:5432/cross_test?sslmode=disable
+      CROSS_DATABASE_URL: postgres://cross_test:ci-only-database-password@127.0.0.1:5432/cross_test?sslmode=disable
+      CROSS_ORIGIN: http://127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@v5
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/management/server/go.mod
+          cache-dependency-path: apps/management/server/go.sum
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: apps/management/web/package-lock.json
+      - name: Backend, authorization and TPM simulator tests
+        working-directory: apps/management/server
+        run: |
+          go test -race -timeout 8m ./...
+          go vet ./...
+          go test -tags tpmsim -run TestSimulatedTPMEnrollmentProof ./internal/platform
+      - name: Build and test web interface
+        working-directory: apps/management/web
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+          cd ../server
+          go build -o "$RUNNER_TEMP/cross-management" ./cmd/cross-management
+          umask 077
+          "$RUNNER_TEMP/cross-management" keygen > "$RUNNER_TEMP/signing-seed"
+          CROSS_SIGNING_KEY_FILE="$RUNNER_TEMP/signing-seed" CROSS_WEB_ROOT="$GITHUB_WORKSPACE/apps/management/web/dist" "$RUNNER_TEMP/cross-management" > "$RUNNER_TEMP/platform.log" 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/api/health > /dev/null; then break; fi
+            sleep 1
+          done
+          cd ../web
+          npm run test:e2e
+      - name: Package verified development components
+        run: python3 apps/management/scripts/package_dev.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: management-development-${{ github.sha }}
+          path: |
+            dist/cross-management-dev-*.zip
+            dist/cross-management-dev-*.sha256
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-evidence
+          path: apps/management/web/test-results
+          retention-days: 7

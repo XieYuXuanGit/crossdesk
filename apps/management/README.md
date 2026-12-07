@@ -10,18 +10,20 @@
 - 换机申请：普通用户提交；只有平台管理员可重新发放链接或拒绝申请。
 - 一次性设备激活挑战：校验部署者配置的 EK 证书根、AK 证明、不可迁移业务密钥证明，完成密钥激活后事务绑定。
 - 设备登录挑战：TPM 业务密钥签名绑定临时信令公钥、设备和激活世代；签发短期平台许可。
-- Windows 原生 CNG TPM 桥接组件与只读检查工具：已交叉编译，尚未进行 Windows 硬件实测。
+- Windows 原生 CNG TPM 桥接组件与只读检查工具：已交叉编译；两台真实云电脑上的无 TPM 拒绝检查通过，正向 TPM 激活仍未实测。
+- Go 私有 WebSocket 信令：平台许可＋临时公钥挑战、账号归属、一次性会话票据、世代撤销和 SDP/ICE 路由校验。
+- HTTPS 直接监听；非回环地址禁止无 TLS 启动。推送后的 GitHub 工作流执行测试并生成开发包。
 
 ## 尚未完成，不能据此宣称三端可用
 
 - C++/Slint 主控与被控独立构建、界面与运行时角色隔离。
 - TPM 桥接与现有 Windows 服务的集成、机器身份持久化和安装／卸载流程。
-- 私有信令服务的平台鉴权、会话许可消费、在线撤销及公共服务/LAN 旧入口隔离。
+- Windows 客户端接入私有信令，并在端上验证许可、隔离公共服务/LAN/CLI 旧入口；TURN 凭据与真实媒体兼容性验收。
 - 授权后的设备在线状态、实际远控连接、服务断网时已有媒体会话的行为。
 - 可用于分发的主控 ZIP 与每设备被控安装包。
 - Windows 云电脑上的 TPM/vTPM 信任链、重启无人值守、UAC 和双机回归验收。
 
-下载、远控接口目前返回明确的 `*_BUILD_PENDING` / `NATIVE_INTEGRATION_PENDING`，不返回旧通用客户端。
+下载接口目前返回明确的 `*_BUILD_PENDING`，不返回旧通用客户端。连接许可 API 和 `/api/signal` 已实现；拿到许可不等于已具备可用的 Windows 远控客户端。
 `/api/health` 中 `native_clients_ready=false`。新创建设备只产生待激活记录，并不表示已经安装或绑定。
 
 ## 本机启动
@@ -113,3 +115,27 @@ npm run test:e2e
 在源码干净且已提交时，运行 `python3 apps/management/scripts/package_dev.py --go /path/to/go`。
 脚本构建 Mac Intel/Linux x64 管理 API、Vue 静态页面和 Windows TPM 组件，收集许可证并校验 ZIP。
 该开发包明确标记 `remote_clients_ready=false`，不是主控 ZIP 或被控安装程序。
+
+## 私有信令与部署
+
+主控使用 `/api/auth/login` 的账号令牌申请 `/api/controller/grant`；
+通过 `/api/devices/{id}/connect` 申请与该临时公钥绑定的会话许可。
+两端在 `/api/signal` 完成平台许可和 Ed25519 持钥挑战后才能交换 SDP/ICE。
+详见 ../../docs/managed-platform/protocol.md。
+
+当前信令与 API 同进程、单实例部署；不支持直接横向多实例扩容。
+实例内停用/重发立即移除信令路由；客户端真实媒体断开仍依赖后续端上集成。
+数据库不可达时不创建新会话，已授权路由不依赖数据库逐帧转发。
+TURN 和原生端未接入前，不宣称任意公网两机均可远控。
+
+直接 HTTPS 可设置 `CROSS_LISTEN=0.0.0.0:8443`、`CROSS_ORIGIN=https://your-host:8443`、
+`CROSS_TLS_CERT_FILE`、`CROSS_TLS_KEY_FILE`。证书必须被分发客户端信任并匹配主机名；
+不得用跳过验证的方式处理自签名证书。使用 TLS 反向代理时，API 仅绑定回环地址。
+
+## 2026-12-08 云电脑检查
+
+两台 Tencent Cloud CVM 均为 Windows Server 2025 Datacenter x64、4 核/8 GB。
+均未提供 TPM/vTPM 或 EK 证书；只读工具实际返回 `TPM_UNAVAILABLE`（退出码 1）。
+这两台目前能验证无 TPM 拒绝，不能完成要求 TPM 的正向被控绑定。
+只有 C 盘可写，D 为光驱。本轮只把小型检查工具放在 C:\cross-test，未安装完整构建工具链。
+完整状态见 ../../docs/managed-platform/verification-2026-12-08.md。

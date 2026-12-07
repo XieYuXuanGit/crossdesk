@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"github.com/XieYuXuanGit/crossdesk/apps/management/server/internal/platform"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -85,12 +87,25 @@ func run() error {
 	if e != nil {
 		return e
 	}
+	defer app.Close()
 	addr := os.Getenv("CROSS_LISTEN")
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
 	if strings.HasPrefix(origin, "http://") && addr != "127.0.0.1:8080" {
 		return errors.New("plain HTTP development mode must bind 127.0.0.1:8080")
+	}
+	tlsCert, tlsKey := os.Getenv("CROSS_TLS_CERT_FILE"), os.Getenv("CROSS_TLS_KEY_FILE")
+	if (tlsCert == "") != (tlsKey == "") {
+		return errors.New("both TLS certificate and key files are required")
+	}
+	listenHost, _, listenErr := net.SplitHostPort(addr)
+	if listenErr != nil {
+		return errors.New("CROSS_LISTEN must be host:port")
+	}
+	loopback := net.ParseIP(listenHost) != nil && net.ParseIP(listenHost).IsLoopback()
+	if !loopback && tlsCert == "" {
+		return errors.New("non-loopback listener requires TLS; use loopback behind a TLS reverse proxy")
 	}
 	var handler http.Handler = app
 	if root := os.Getenv("CROSS_WEB_ROOT"); root != "" {
@@ -117,12 +132,13 @@ func run() error {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				db.Exec(ctx, `DELETE FROM platform_consumed_permits WHERE expires_at < now()`)
 				db.Exec(ctx, `DELETE FROM platform_challenges WHERE expires_at < now()`)
 				db.Exec(ctx, `DELETE FROM platform_sessions WHERE expires_at < now()`)
 			}
 		}
 	}()
-	server := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 * 1024}
+	server := &http.Server{TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}, Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 * 1024}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -130,7 +146,11 @@ func run() error {
 		server.Shutdown(shutdown)
 	}()
 	log.Printf("management API listening on %s; Windows integration pending", addr)
-	e = server.ListenAndServe()
+	if tlsCert != "" {
+		e = server.ListenAndServeTLS(tlsCert, tlsKey)
+	} else {
+		e = server.ListenAndServe()
+	}
 	if errors.Is(e, http.ErrServerClosed) {
 		return nil
 	}

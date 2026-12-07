@@ -9,6 +9,7 @@ type Device = {
   status: "pending" | "active" | "disabled";
   generation: number;
   last_seen: string | null;
+  online: boolean;
 };
 type Rebind = {
   id: string;
@@ -64,6 +65,8 @@ const requestNames: Record<string, string> = {
   rejected: "已拒绝",
 };
 const actionNames: Record<string, string> = {
+  "session.permit-issued": "申请远控许可",
+  "session.authorized": "授权远控会话",
   "device.created": "添加设备",
   "device.disabled": "停用设备",
   "device.reissued": "重新发放链接",

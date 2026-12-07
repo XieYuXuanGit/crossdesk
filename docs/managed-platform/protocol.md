@@ -27,15 +27,32 @@ HTTP 仅用于回环开发；分发客户端必须使用验证证书的 HTTPS/WS
 6. `POST /api/agent/login/finish` 提交 `challenge_id` 与 `signature`。验证当前状态、世代、签名；挑战不可重放。
 7. 成功返回平台签名的 `payload` 与 `signature`，都使用无填充 Base64URL。payload 签名为 Ed25519，含 audience、role、device_id、owner_id、generation、peer_key、jti、exp。
 
-## 仍需完成的信令执行约束
+## 主控身份与会话许可
 
-签发登录许可不是完成远控鉴权。私有信令接入还必须：
+1. 用账号登录 `/api/auth/login`，在进程内保管会话令牌；不把令牌写进通用分发包。
+2. 为每个信令 socket 产生 Ed25519 临时密钥；携带 Bearer 令牌调用 `POST /api/controller/grant`，JSON 为 `{"peer_key":"64位小写hex"}`。
+3. 返回 `aud=cross-private-signal`、`role=controller` 的签名许可；服务端分配 `C-` 加九位数字的 `signal_id`，许可绑定账号会话摘要和公钥，有效期 60 秒。
+4. 同一令牌调用 `POST /api/devices/{id}/connect`，提交相同 `peer_key`；只有设备所有者或平台管理员能申请。
+5. 返回 `aud=cross-private-session` 的签名许可，绑定目标逻辑设备、九位 `signal_id`、当前激活世代、主控公钥、账号会话、单次 jti 和 60 秒有效期。
 
-- 固定部署公钥，验证许可签名、受众、有效期、世代与一次性 jti；挑战临时公钥的持有者。
-- 主控使用账号登录与独立连接许可。许可绑定控制者、目标设备、世代及会话 ID。
-- agent 不能发起会话，controller 不能成为目标。
-- 每次新会话查验账号所有权和设备状态；管理 API 失联时禁止新会话，已有媒体连接不因管理 API 失联而主动关闭。
-- 禁止公共服务器、旧密码、未授权 IP/LAN/CLI/MCP 入口绕过同一权限规则。
-- 新版本仅在上述执行约束和 Windows 集成验收完成后开放客户端下载和连接入口。
+## 已实现的私有 WebSocket 信令
 
-当前实现保留这些入口为明确的 503，不能使用健康检查或一份平台签名来推断远控已经可用。
+端点 `/api/signal`；分发客户端必须使用 WSS。服务端与 API 同进程、单实例运行。
+
+1. 首帧 `type=login`、`user_id=许可signal_id`、`managed_grant={payload,signature}`、`device_key={version:1,public_key:peer_key}`。
+2. 服务端验证平台签名，返回 `type=login_challenge`、相同 user_id、`device_key_version=1`、64 位 hex nonce、`password_required=false`。
+3. 客户端重发首帧，在 `device_key` 增加 nonce 和 128 位 hex Ed25519 signature。
+   签名字节是紧凑 JSON 数组 `["crossdesk.device-login.v1",signal_id,peer_key,nonce]`，与现有原生持钥挑战兼容。
+4. 服务端再次查询设备状态/世代或账号会话，原子消费登录 jti；成功返回 `type=login,status=success,device_key_version=1,managed_protocol_version=1`。
+5. 主控发送 `join_transmission`，`transmission_id` 为目标九位数字，`managed_ticket` 为上述会话许可。禁止 `@password`。
+6. 服务端核对双方角色、在线身份、设备归属、世代、公钥和账号会话，事务消费票据；同一票据并发只允许一个成功。
+7. 被控收到 `user_join_transmission`，附原始签名 `managed_ticket` 和 `managed_peer_key`。被控端仍需自行验证平台许可和主控的端到端持钥证明；服务端检查不能替代端上检查。
+8. 仅允许该授权路由转发 offer、answer、new_candidate、new_candidate_mid；重写发送者身份。被控才能发 offer、主控才能发 answer。其他设备不能借 remote_user_id 注入。
+9. 停用/重发/退出登录移除本进程关联路由并通知对端。数据库不可达时拒绝新加入，已有路由继续转发；媒体从不经过此 Go 服务。
+10. 不接受旧公开注册、密码登录、任意设备发现或旧公共服务器身份。客户端的公共服务器、LAN、CLI/MCP 入口隔离仍待原生集成。
+
+## 验收边界
+
+WebSocket 正向路由及伪造、重放、越权、角色反转、并发消费、数据库中断测试已实现。
+这些是协议测试；Windows C++ 客户端、TPM 正向激活、端到端媒体、UAC、TURN 和下载安装链路仍需完成。
+客户端下载保持关闭，`native_clients_ready=false`；不会把旧通用客户端作为管理版分发。

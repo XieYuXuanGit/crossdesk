@@ -231,8 +231,8 @@ func (s *Server) agentLoginFinish(w http.ResponseWriter, r *http.Request) error 
 	}
 	defer tx.Rollback(r.Context())
 	var key []byte
-	var owner string
-	e = tx.QueryRow(r.Context(), `SELECT public_key,owner_id FROM platform_devices WHERE id=$1 AND generation=$2 AND status='active' FOR UPDATE`, id, generation).Scan(&key, &owner)
+	var owner, signalID string
+	e = tx.QueryRow(r.Context(), `SELECT public_key,owner_id,signal_id::text FROM platform_devices WHERE id=$1 AND generation=$2 AND status='active' FOR UPDATE`, id, generation).Scan(&key, &owner, &signalID)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return unauthorized
 	}
@@ -243,7 +243,7 @@ func (s *Server) agentLoginFinish(w http.ResponseWriter, r *http.Request) error 
 	if !verifySignature(key, message, in.Signature) {
 		return unauthorized
 	}
-	grant, e := s.grant(map[string]any{"version": 1, "aud": "cross-private-signal", "role": "agent", "device_id": id, "owner_id": owner, "generation": generation, "peer_key": peer, "jti": randomToken(), "exp": time.Now().Add(time.Minute).Unix()})
+	grant, e := s.grant(map[string]any{"version": 1, "aud": "cross-private-signal", "role": "agent", "signal_id": signalID, "device_id": id, "owner_id": owner, "generation": generation, "peer_key": peer, "jti": randomToken(), "exp": time.Now().Add(time.Minute).Unix()})
 	if e != nil {
 		return e
 	}

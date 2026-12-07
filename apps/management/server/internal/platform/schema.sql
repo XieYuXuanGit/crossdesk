@@ -35,3 +35,11 @@ CREATE TABLE IF NOT EXISTS platform_rebind_requests (
  created_at timestamptz NOT NULL DEFAULT now(), resolved_at timestamptz
 );
 CREATE UNIQUE INDEX IF NOT EXISTS platform_one_pending_rebind ON platform_rebind_requests(device_id) WHERE status='pending';
+
+-- Numeric transport IDs preserve the native client's nine-digit buffer contract.
+CREATE SEQUENCE IF NOT EXISTS platform_signal_ids MINVALUE 100000000 MAXVALUE 999999999 START 100000000 NO CYCLE;
+ALTER TABLE platform_devices ADD COLUMN IF NOT EXISTS signal_id bigint NOT NULL DEFAULT nextval('platform_signal_ids');
+CREATE UNIQUE INDEX IF NOT EXISTS platform_device_signal_id ON platform_devices(signal_id);
+CREATE TABLE IF NOT EXISTS platform_consumed_permits (
+ jti text PRIMARY KEY, expires_at timestamptz NOT NULL
+);

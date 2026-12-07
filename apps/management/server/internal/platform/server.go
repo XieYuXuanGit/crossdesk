@@ -41,6 +41,7 @@ type Server struct {
 	cfg     Config
 	mux     *http.ServeMux
 	limiter limiter
+	signal  *signalHub
 }
 type principal struct {
 	ID       string `json:"id"`
@@ -54,6 +55,7 @@ type device struct {
 	Status     string     `json:"status"`
 	Generation int64      `json:"generation"`
 	LastSeen   *time.Time `json:"last_seen"`
+	Online     bool       `json:"online"`
 }
 type apiError struct {
 	status int
@@ -93,6 +95,7 @@ func New(db *pgxpool.Pool, cfg Config) (*Server, error) {
 		return nil, errors.New("persistent Ed25519 signing key required")
 	}
 	s := &Server{DB: db, cfg: cfg, mux: http.NewServeMux()}
+	s.signal = newSignalHub(s)
 	s.route("GET /api/health", func(w http.ResponseWriter, r *http.Request) error {
 		if err := db.Ping(r.Context()); err != nil {
 			return unavailable("DATABASE_UNAVAILABLE")
@@ -118,14 +121,9 @@ func New(db *pgxpool.Pool, cfg Config) (*Server, error) {
 	s.route("GET /api/platform-key", func(w http.ResponseWriter, r *http.Request) error {
 		return respond(w, 200, map[string]string{"algorithm": "Ed25519", "public_key": base64.RawURLEncoding.EncodeToString(cfg.SigningKey.Public().(ed25519.PublicKey))})
 	})
-	// Native integration is intentionally gated until the role-separated builds and
-	// private signaling enforce these grants. Never advertise a legacy build here.
-	s.route("POST /api/devices/{id}/connect", func(w http.ResponseWriter, r *http.Request) error {
-		if _, err := s.user(r); err != nil {
-			return err
-		}
-		return unavailable("NATIVE_INTEGRATION_PENDING")
-	})
+	s.route("POST /api/controller/grant", s.controllerGrant)
+	s.route("POST /api/devices/{id}/connect", s.connectionPermit)
+	s.mux.HandleFunc("GET /api/signal", s.signal.serve)
 	s.route("GET /api/downloads/controller", s.controllerDownload)
 	s.route("GET /api/downloads/agent/{token}", s.agentDownload)
 	return s, nil
@@ -284,6 +282,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	s.signal.revokeSession(digest(sessionToken(r)))
 	http.SetCookie(w, &http.Cookie{Name: "cross_session", Value: "", Path: "/", HttpOnly: true, Secure: strings.HasPrefix(s.cfg.Origin, "https://"), SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	return respond(w, 200, map[string]bool{"ok": true})
 }
@@ -310,6 +309,7 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) error {
 		if e = rows.Scan(&d.ID, &d.Owner, &d.Name, &d.Status, &d.Generation, &d.LastSeen); e != nil {
 			return e
 		}
+		d.Online = d.Status == "active" && s.signal.deviceOnline(d.ID, d.Generation)
 		out = append(out, d)
 	}
 	if e = rows.Err(); e != nil {
@@ -401,6 +401,7 @@ func (s *Server) mutateDevice(w http.ResponseWriter, r *http.Request, reissue bo
 	if e = tx.Commit(r.Context()); e != nil {
 		return e
 	}
+	s.signal.revokeDevice(r.PathValue("id"))
 	out := map[string]any{"status": status}
 	if reissue {
 		out["download_url"] = s.cfg.Origin + "/api/downloads/agent/" + token
