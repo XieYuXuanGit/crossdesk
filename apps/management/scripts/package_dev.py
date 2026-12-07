@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory(prefix='.management-',dir=out) as temporary:
              ('linux','cross-management','linux-amd64/cross-management'),
              ('windows','cross-management','windows-components/cross-management.exe'),
              ('windows','cross-tpm-check','windows-components/cross-tpm-check.exe'),
+             ('windows','cross-agent-identity','windows-components/cross-agent-identity.exe'),
              ('windows','cross-tpm-bridge','windows-components/cross-tpm-bridge.exe')]
     for platform,target,relative in targets:
         destination=root/relative;destination.parent.mkdir(parents=True,exist_ok=True)
@@ -47,7 +48,7 @@ with tempfile.TemporaryDirectory(prefix='.management-',dir=out) as temporary:
     files=[]
     for file in sorted(root.rglob('*')):
         if file.is_file():files.append({'path':file.relative_to(root).as_posix(),'bytes':file.stat().st_size,'sha256':hashlib.sha256(file.read_bytes()).hexdigest()})
-    manifest={'kind':'management-development-preview','source_revision':revision,'remote_clients_ready':False,'windows_tpm_positive_verified':False,'private_signaling_protocol_implemented':True,'files':files}
+    manifest={'kind':'management-development-preview','source_revision':revision,'remote_clients_ready':False,'windows_tpm_positive_verified':False,'private_signaling_protocol_implemented':True,'windows_identity_helper_implemented':True,'files':files}
     (root/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     archive=out/(name+'.zip')
     with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as package:

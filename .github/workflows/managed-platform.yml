@@ -12,6 +12,31 @@ concurrency:
   group: managed-platform-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  windows-identity:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/management/server/go.mod
+          cache-dependency-path: apps/management/server/go.sum
+      - name: Build Windows identity components
+        working-directory: apps/management/server
+        shell: pwsh
+        run: |
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go build ./cmd/cross-agent-identity
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go build ./cmd/cross-tpm-bridge
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -c -o "$env:RUNNER_TEMP/identitystore.test.exe" ./internal/identitystore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify SYSTEM state ACL, locking and reparse rejection
+        shell: pwsh
+        run: ./apps/management/scripts/test_windows_identity.ps1 -TestBinary "$env:RUNNER_TEMP/identitystore.test.exe"
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

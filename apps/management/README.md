@@ -10,6 +10,7 @@
 - 换机申请：普通用户提交；只有平台管理员可重新发放链接或拒绝申请。
 - 一次性设备激活挑战：校验部署者配置的 EK 证书根、AK 证明、不可迁移业务密钥证明，完成密钥激活后事务绑定。
 - 设备登录挑战：TPM 业务密钥签名绑定临时信令公钥、设备和激活世代；签发短期平台许可。
+- Windows LocalSystem 激活/登录组件：HTTPS 证书验证、平台签名校验、挑战内容校验、受保护机器状态和最终响应丢失恢复。
 - Windows 原生 CNG TPM 桥接组件与只读检查工具：已交叉编译；两台真实云电脑上的无 TPM 拒绝检查通过，正向 TPM 激活仍未实测。
 - Go 私有 WebSocket 信令：平台许可＋临时公钥挑战、账号归属、一次性会话票据、世代撤销和 SDP/ICE 路由校验。
 - HTTPS 直接监听；非回环地址禁止无 TLS 启动。推送后的 GitHub 工作流执行测试并生成开发包。
@@ -17,9 +18,9 @@
 ## 尚未完成，不能据此宣称三端可用
 
 - C++/Slint 主控与被控独立构建、界面与运行时角色隔离。
-- TPM 桥接与现有 Windows 服务的集成、机器身份持久化和安装／卸载流程。
+- TPM 激活组件与现有 Windows 服务 IPC 的集成、安装／卸载及管理员重新绑定的端侧流程。
 - Windows 客户端接入私有信令，并在端上验证许可、隔离公共服务/LAN/CLI 旧入口；TURN 凭据与真实媒体兼容性验收。
-- 授权后的设备在线状态、实际远控连接、服务断网时已有媒体会话的行为。
+- Windows 原生端产生的在线状态、实际远控连接、服务断网时已有媒体会话的行为。
 - 可用于分发的主控 ZIP 与每设备被控安装包。
 - Windows 云电脑上的 TPM/vTPM 信任链、重启无人值守、UAC 和双机回归验收。
 
@@ -137,5 +138,22 @@ TURN 和原生端未接入前，不宣称任意公网两机均可远控。
 两台 Tencent Cloud CVM 均为 Windows Server 2025 Datacenter x64、4 核/8 GB。
 均未提供 TPM/vTPM 或 EK 证书；只读工具实际返回 `TPM_UNAVAILABLE`（退出码 1）。
 这两台目前能验证无 TPM 拒绝，不能完成要求 TPM 的正向被控绑定。
-只有 C 盘可写，D 为光驱。本轮只把小型检查工具放在 C:\cross-test，未安装完整构建工具链。
+只有 C 盘可写，D 为光驱。本轮只把检查工具、身份组件和测试文件放在 C:\cross-test，未安装完整构建工具链。
 完整状态见 ../../docs/managed-platform/verification-2026-12-08.md。
+
+## Windows 激活服务组件
+
+`cross-agent-identity.exe` 仅允许 LocalSystem 调用。它接收单次 stdin JSON，输出一次 JSON 结果，
+必须由受保护安装目录中的服务通过可信子进程管道调用；尚未接入现有 crossService。
+
+- `operation=enroll`：提供 `config`（version=1、platform_origin、platform_key、可选 tls_ca_pem）、token、可选 intermediates。
+- `operation=login`：提供当前信令实例的 `peer_key`（Ed25519 公钥，小写 hex）。
+- `config` 来自可信安装包，不能在每次登录时从网络重新取一个未经验证的平台公钥。
+- 身份引用保存在系统 ProgramData/cross-managed，SYSTEM 所有、不可继承的 SYSTEM-only ACL；拒绝已有不安全目录和重解析点。TPM 私钥仍由 Windows Provider 保存，不写入 JSON。
+- 保存引用在最终激活之前完成；相同 enroll 请求可恢复未完成激活：先证明已经完成的绑定，否则使用原有密钥重试。最终响应丢失不会产生新身份。未保存的失败激活清理本组件创建的 TPM 密钥。
+- 已完成的身份拒绝再次 enroll；未完成身份只接受同一部署、同一链接、同一世代恢复。跨进程排他文件锁防止两个激活请求覆盖身份；繁忙返回 IDENTITY_BUSY_RETRY。管理员重发后的端侧替换与卸载集成尚未完成，不手工重置 TPM。
+
+普通管理员进程也不能直接要求此组件签名；需要已授权的 Windows 服务身份。
+组件的 TLS/协议测试用替身只位于测试文件，生产程序无软件密钥替代选项。
+
+Windows 权限回归使用 `scripts/test_windows_identity.ps1`，在专用测试机的 LocalSystem 任务下运行测试二进制；检查实际 ACL、排他锁、原子替换、不安全 ACL 和重解析点拒绝。测试拒绝覆盖已有绑定身份，不创建 TPM 密钥，任务结束后自动清理。

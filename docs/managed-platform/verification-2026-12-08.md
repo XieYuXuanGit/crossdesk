@@ -16,7 +16,7 @@
 | cross-tpm-check.exe | TPM_UNAVAILABLE，退出码 1 | 相同 |
 
 检查程序哈希：`502efa2ff32d8c5bfa958121003c7124db6eb07c8031f73d9d2272ab9e96ab71`。
-检查程序未创建密钥、清除 TPM 或更改 Windows 安全策略。本轮只有小型检查文件放在 `C:\cross-test`。
+检查程序未创建密钥、清除 TPM 或更改 Windows 安全策略。本轮检查工具、身份组件和测试文件放在 `C:\cross-test`；系统身份目录只保存受保护元数据，TPM 私钥不进入该目录。
 未安装 Visual Studio、Rust 或完整被控服务；未放开新的公网端口。
 登录凭据、IP、完整机器标识和私钥不写入仓库或开发包。
 
@@ -28,6 +28,9 @@
 - 拒绝：公开旧密码登录、伪造持钥签名、过期/重复许可、跨账号请求、被控发起会话、票据换公钥、未授权 SDP 注入。
 - 两个并发连接消费同一票据只能一个成功；数据库关闭后新连接拒绝，已有授权信令路由可转发。
 - Go race / vet；Vue 构建和浏览器账号/设备管理流程。
+- Windows 激活客户端：拒绝无 TPM、拒绝不可信 HTTPS/跳转、签名前校验挑战绑定、校验平台签名/到期/角色/设备/世代/公钥、最终响应丢失后的同密钥恢复。
+- 真实 Windows：普通 Administrator 调用被拒绝；LocalSystem 调用遇到无 TPM 明确失败，未保存激活身份。
+- GitHub Actions 已成功执行 PostgreSQL/race/TPM 模拟器/Vue/浏览器流程及开发包生成；新增 Windows SYSTEM 存储测试仍须以对应提交的 CI 结果为准。
 
 ## 不能标记完成
 

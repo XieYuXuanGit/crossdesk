@@ -10,7 +10,7 @@ HTTP 仅用于回环开发；分发客户端必须使用验证证书的 HTTPS/WS
 3. `POST /api/agent/enroll/start` 提交 `token`、`ek_certificate`、`intermediates`、`ak`、`key`。
    `ak`/`key` 采用固定依赖版本 go-attestation 的 AttestationParameters/CertificationParameters 字段结构。
 4. 服务端验证 EK 根链、TCG EK 证书用途、AK 与业务密钥属性及认证签名，产生仅相应 EK/AK 可解开的随机凭据。
-5. 返回 `challenge_id`、`device_id`、`encrypted_credential`，有效期 300 秒。
+5. 返回 `challenge_id`、`device_id`、`generation`、`encrypted_credential`，有效期 300 秒。
 6. `POST /api/agent/enroll/finish` 提交 `challenge_id` 和 TPM 解出的 `secret`。
 7. 每次尝试消耗挑战。正确证明仅能在设备仍为 pending、令牌摘要与世代均匹配时原子绑定。并发最多一方成功。
 8. 完成后令牌摘要清空。若成功响应丢失，可使用之前保存的 device_id 和 TPM 密钥进行登录挑战；不得创建软件替代身份。

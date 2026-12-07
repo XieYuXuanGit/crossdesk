@@ -174,7 +174,7 @@ func (h *signalHub) serve(w http.ResponseWriter, r *http.Request) {
 		switch m.Type {
 		case "join_transmission":
 			if e = h.join(ctx, p, m); e != nil {
-				p.send(map[string]any{"type": "user_join_transmission", "status": "failed", "error_code": "MANAGED_SESSION_REJECTED", "request_id": m.RequestID})
+				p.send(map[string]any{"type": "user_join_transmission", "status": "failed", "error_code": "MANAGED_SESSION_REJECTED", "request_id": m.RequestID, "transmission_id": m.TransmissionID})
 			}
 		case "offer", "answer", "new_candidate", "new_candidate_mid":
 			if !h.relay(p, m) {
@@ -182,6 +182,9 @@ func (h *signalHub) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		case "leave_transmission":
 			h.leave(p, m)
+		case "client_info":
+		// Native clients announce a bounded version/platform message after login.
+		// Metadata never establishes identity, authorization or a routing target.
 		default:
 			return // No public login, password, LAN discovery or arbitrary routing.
 		}

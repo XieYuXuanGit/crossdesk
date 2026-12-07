@@ -110,6 +110,12 @@ func Create() (*Evidence, error) {
 		return nil, e
 	}
 	name := "cross-device-" + hex.EncodeToString(suffix)
+	keepPair := false
+	defer func() {
+		if !keepPair {
+			_ = DeleteOwned(name)
+		}
+	}()
 	ak, e := t.NewAK(&attest.AKConfig{Name: "cross-ak-" + hex.EncodeToString(suffix), Algorithm: attest.RSA})
 	if e != nil {
 		return nil, e
@@ -165,6 +171,7 @@ func Create() (*Evidence, error) {
 		return nil, e
 	}
 	success = true
+	keepPair = true
 	return &Evidence{KeyName: name, AKBlob: blob, EKCertificate: ekDER, AK: ak.AttestationParameters(), Key: *certification}, nil
 }
 func Activate(blob []byte, credential attest.EncryptedCredential) ([]byte, error) {
@@ -221,4 +228,46 @@ func Sign(name string, message []byte) ([]byte, error) {
 		return nil, e
 	}
 	return signature[:size], nil
+}
+
+// DeleteOwned removes only the cross key pair named by a validated generated
+// reference. It never clears the TPM or touches other applications' keys.
+func DeleteOwned(name string) error {
+	if e := RequireSystem(); e != nil {
+		return e
+	}
+	if !validName(name) {
+		return errors.New("INVALID_KEY_NAME")
+	}
+	p, e := provider()
+	if e != nil {
+		return e
+	}
+	defer freeObject.Call(p)
+	var first error
+	for _, key := range []struct {
+		name  string
+		flags uintptr
+	}{{name, machineKey}, {"cross-ak-" + strings.TrimPrefix(name, "cross-device-"), 0}} {
+		var h uintptr
+		code, _, _ := openKey.Call(p, uintptr(unsafe.Pointer(&h)), uintptr(unsafe.Pointer(text(key.name))), 0, key.flags)
+		// NTE_BAD_KEYSET / NTE_NOT_FOUND: idempotent cleanup of an absent owned key.
+		if uint32(code) == 0x80090016 || uint32(code) == 0x80090011 {
+			continue
+		}
+		if code != 0 {
+			if first == nil {
+				first = status(code, "open owned TPM key")
+			}
+			continue
+		}
+		code, _, _ = deleteKey.Call(h, 0)
+		if code != 0 {
+			freeObject.Call(h)
+			if first == nil {
+				first = status(code, "delete owned TPM key")
+			}
+		}
+	}
+	return first
 }

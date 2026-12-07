@@ -123,6 +123,7 @@ func TestPrivateSignalingAuthorizationAndRelay(t *testing.T) {
 		t.Fatal(reply)
 	}
 	cc := permitData(t, cg)
+	writeSignal(t, controller, map[string]any{"type": "client_info", "version": "test", "platform": "Windows"})
 	mustCall(t, s, "POST", "/api/devices/"+id+"/connect", other, map[string]string{"peer_key": peer}, 404)
 	ticket := permitValue(mustCall(t, s, "POST", "/api/devices/"+id+"/connect", token, map[string]string{"peer_key": peer}, 200))
 	join := map[string]any{"type": "join_transmission", "user_id": cc.SignalID, "transmission_id": agentClaims.SignalID, "managed_ticket": ticket}
@@ -143,8 +144,8 @@ func TestPrivateSignalingAuthorizationAndRelay(t *testing.T) {
 	readSignal(t, agent)
 	readSignal(t, controller)
 	writeSignal(t, controller, join)
-	if got := readSignal(t, controller); got["status"] != "failed" {
-		t.Fatal("ticket replay accepted", got)
+	if got := readSignal(t, controller); got["status"] != "failed" || got["transmission_id"] != agentClaims.SignalID {
+		t.Fatal("ticket replay accepted or incompatible failure response", got)
 	}
 	// A fresh ticket creates a route; explicit device disable tears it down and
 	// invalidates every outstanding permit, even before its original expiry.

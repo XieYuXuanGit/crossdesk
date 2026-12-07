@@ -121,7 +121,7 @@ func (s *Server) enrollStart(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"challenge_id": challenge, "device_id": id, "encrypted_credential": encrypted, "expires_in": 300})
+	return respond(w, 200, map[string]any{"challenge_id": challenge, "device_id": id, "generation": generation, "encrypted_credential": encrypted, "expires_in": 300})
 }
 func (s *Server) enrollFinish(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
