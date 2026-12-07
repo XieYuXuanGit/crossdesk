@@ -5,6 +5,7 @@ on:
     branches:
       - "**"
       - "!ci/linux-build-image"
+      - "!feature/managed-platform"
     tags:
       - "*"
       - "!ios-v*"
