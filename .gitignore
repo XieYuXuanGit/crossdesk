@@ -19,3 +19,11 @@ node_modules/
 
 # Local distribution artifacts
 /dist/
+
+# Management application build output and local secrets
+/apps/management/web/dist/
+/apps/management/server/cross-management
+/apps/management/.env
+/apps/management/.local/
+/apps/management/web/test-results/
+/apps/management/web/playwright-report/

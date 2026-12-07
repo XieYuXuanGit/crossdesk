@@ -1,0 +1,115 @@
+# cross 管理平台（开发中）
+
+本目录是三端平台的管理端与 Windows TPM 基础组件，**不是已经完成的主控／被控发行版**。
+需求与验收基线见 ../../docs/managed-platform/requirements.md。
+
+## 已实现
+
+- Vue 3 管理界面：公开注册、登录、自己的设备列表、设备添加与停用、审计记录。
+- Go + PostgreSQL API：用户隔离、密码散列、会话过期、来源校验、限流、数据库事务。
+- 换机申请：普通用户提交；只有平台管理员可重新发放链接或拒绝申请。
+- 一次性设备激活挑战：校验部署者配置的 EK 证书根、AK 证明、不可迁移业务密钥证明，完成密钥激活后事务绑定。
+- 设备登录挑战：TPM 业务密钥签名绑定临时信令公钥、设备和激活世代；签发短期平台许可。
+- Windows 原生 CNG TPM 桥接组件与只读检查工具：已交叉编译，尚未进行 Windows 硬件实测。
+
+## 尚未完成，不能据此宣称三端可用
+
+- C++/Slint 主控与被控独立构建、界面与运行时角色隔离。
+- TPM 桥接与现有 Windows 服务的集成、机器身份持久化和安装／卸载流程。
+- 私有信令服务的平台鉴权、会话许可消费、在线撤销及公共服务/LAN 旧入口隔离。
+- 授权后的设备在线状态、实际远控连接、服务断网时已有媒体会话的行为。
+- 可用于分发的主控 ZIP 与每设备被控安装包。
+- Windows 云电脑上的 TPM/vTPM 信任链、重启无人值守、UAC 和双机回归验收。
+
+下载、远控接口目前返回明确的 `*_BUILD_PENDING` / `NATIVE_INTEGRATION_PENDING`，不返回旧通用客户端。
+`/api/health` 中 `native_clients_ready=false`。新创建设备只产生待激活记录，并不表示已经安装或绑定。
+
+## 本机启动
+
+需要 Go 1.27.4、Node.js 20.19+、PostgreSQL（已在 PostgreSQL 18 上验证）。
+数据库与签名密钥必须持久保存；不要将它们提交 Git 或放进分发 ZIP。
+
+```sh
+cd apps/management/web
+npm ci
+npm run build
+cd ../server
+go build -o cross-management ./cmd/cross-management
+umask 077
+./cross-management keygen > /private/path/signing-seed
+export CROSS_DATABASE_URL='postgres://USER:PASSWORD@127.0.0.1:5432/cross_dev?sslmode=disable'
+export CROSS_SIGNING_KEY_FILE='/private/path/signing-seed'
+export CROSS_WEB_ROOT='../web/dist'
+export CROSS_ORIGIN='http://127.0.0.1:8080'
+./cross-management
+```
+
+访问 http://127.0.0.1:8080。首次公开注册的账号始终是普通用户。
+`keygen` 只在首次部署时执行，不要覆盖已有部署密钥。
+HTTP 开发模式仅允许绑定 127.0.0.1:8080。LAN/公网客户端接入需要受信任 HTTPS/WSS 和匹配的 `CROSS_ORIGIN`；不得关闭客户端证书验证。
+
+创建平台管理员：将强密码保存到仅当前用户可读的文件，然后执行：
+
+```sh
+export CROSS_ADMIN_USERNAME='platform.admin'
+export CROSS_ADMIN_PASSWORD_FILE='/private/path/admin-password'
+./cross-management create-admin
+```
+
+管理员密码文件用于部署引导，不会被写入数据库明文字段。生产部署应在完成引导后妥善处理该文件。
+
+前端热更新开发时，另起 `npm run dev`，后端 `CROSS_ORIGIN` 改为 `http://127.0.0.1:5173`。
+Vite 把 `/api` 转发到 127.0.0.1:8080，保持同源 Cookie 与来源校验。
+
+## TPM/vTPM 信任
+
+`CROSS_TPM_ROOTS_FILE` 指向部署者独立核实的厂商／云平台 EK 根证书 PEM。
+没有该配置时账号与设备管理仍可使用，但激活返回 `TPM_TRUST_NOT_CONFIGURED`。
+客户端提交的中间证书不得成为信任根。EK 证书必须具有 TCG EK 用途（2.23.133.8.1）。
+无证书、证书不可信或算法/证明不兼容时拒绝激活；需要针对真实云平台核验，不能降级为软件密钥。
+
+`cross-tpm-check.exe` 只读检查 TPM 和公开 EK 证书信息，不清除 TPM、不生成身份、不改变 Windows 策略。
+`cross-tpm-bridge.exe` 仅允许 LocalSystem 调用，通过标准输入/输出交换单次 JSON：
+
+- `create`：在 Microsoft Platform Crypto Provider 中创建不可导出的机器业务密钥和 AK，返回公开证明及 AK 引用。
+- `activate`：使用 AK 解开服务端凭据挑战。
+- `sign`：使用指定 cross 业务密钥签署挑战（SHA-256 / RSA PKCS#1 v1.5）。
+
+桥接程序还未接入现有 crossService，不能单独作为被控端运行。
+调用方必须保护 AK 引用、设备世代与配置，限制服务 IPC，并禁止记录激活响应、会话令牌及密码。
+
+## 验证
+
+```sh
+cd apps/management/server
+export CROSS_TEST_DATABASE_URL='postgres://USER:PASSWORD@127.0.0.1:5432/cross_test?sslmode=disable'
+go test -race ./...
+go vet ./...
+# 可选的 TPM 模拟器证明测试，需要 C 编译器和 OpenSSL 开发头文件/库：
+go test -tags tpmsim -run TestSimulatedTPMEnrollmentProof -v ./internal/platform
+# 仅交叉编译，不代表 Windows 硬件运行通过：
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/cross-tpm-check
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/cross-tpm-bridge
+```
+
+集成测试在指定测试数据库创建独立随机 schema，结束后删除该 schema，不清空原有业务表。
+未设置 `CROSS_TEST_DATABASE_URL` 时数据库集成测试会明确跳过；不能把此结果当成集成验收。
+模拟器与自签测试 CA 仅存在于 `_test.go` 中，生产程序没有相关开关。
+
+浏览器端到端测试（先启动后端和构建后的前端，使用专用测试数据库）：
+
+```sh
+cd apps/management/web
+npm ci
+npx playwright install chromium
+npm run test:e2e
+```
+
+可用 `CROSS_E2E_URL` 指定本地测试地址，`CROSS_E2E_CHROME` 指定已安装 Chrome。
+该测试会创建带 `e2e_` 前缀的测试用户及设备，不在生产数据库运行。
+
+## 开发包
+
+在源码干净且已提交时，运行 `python3 apps/management/scripts/package_dev.py --go /path/to/go`。
+脚本构建 Mac Intel/Linux x64 管理 API、Vue 静态页面和 Windows TPM 组件，收集许可证并校验 ZIP。
+该开发包明确标记 `remote_clients_ready=false`，不是主控 ZIP 或被控安装程序。
