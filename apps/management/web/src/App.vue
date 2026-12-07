@@ -339,7 +339,8 @@ onMounted(async () => {
               <thead>
                 <tr>
                   <th>设备</th>
-                  <th>状态</th>
+                  <th>绑定状态</th>
+                  <th>连接状态</th>
                   <th>最近身份验证</th>
                   <th>操作</th>
                 </tr>
@@ -357,6 +358,14 @@ onMounted(async () => {
                     <span :class="['badge', d.status]">{{
                       statusNames[d.status]
                     }}</span>
+                  </td>
+                  <td>
+                    <span
+                      v-if="d.status === 'active'"
+                      :class="['badge', d.online ? 'active' : 'offline']"
+                      >{{ d.online ? "在线" : "离线" }}</span
+                    >
+                    <span v-else class="muted">—</span>
                   </td>
                   <td>{{ date(d.last_seen) }}</td>
                   <td class="actions">

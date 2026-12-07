@@ -29,8 +29,9 @@
 - 两个并发连接消费同一票据只能一个成功；数据库关闭后新连接拒绝，已有授权信令路由可转发。
 - Go race / vet；Vue 构建和浏览器账号/设备管理流程。
 - Windows 激活客户端：拒绝无 TPM、拒绝不可信 HTTPS/跳转、签名前校验挑战绑定、校验平台签名/到期/角色/设备/世代/公钥、最终响应丢失后的同密钥恢复。
-- 真实 Windows：普通 Administrator 调用被拒绝；LocalSystem 调用遇到无 TPM 明确失败，未保存激活身份。
-- GitHub Actions 已成功执行 PostgreSQL/race/TPM 模拟器/Vue/浏览器流程及开发包生成；新增 Windows SYSTEM 存储测试仍须以对应提交的 CI 结果为准。
+- 两台真实 Windows：普通 Administrator 调用被拒绝；LocalSystem 调用遇到无 TPM 明确失败，未保存激活身份。
+- 云电脑 A 的 LocalSystem 存储测试通过：受保护 ACL、原子替换、读取回写、并发锁、超限拒绝、不安全 ACL 拒绝与符号链接拒绝。仅写入临时测试内容，测试后已删除身份文件；没有创建 TPM 密钥。
+- GitHub Actions 已成功执行 PostgreSQL/race/TPM 模拟器/Vue/浏览器流程及开发包生成；Windows 2025 CI 上的 SYSTEM 存储测试也已通过。最终发行验收以对应提交的完整 CI 结果为准。
 
 ## 不能标记完成
 
