@@ -1,6 +1,8 @@
+diff --git a/src/api/minirtc.h b/src/api/minirtc.h
+index ab62134..3e5f7a5 100644
 --- a/src/api/minirtc.h
 +++ b/src/api/minirtc.h
-@@ -595,7 +595,14 @@
+@@ -595,7 +595,14 @@ typedef struct {
    /// Applies to desktop encoding. MiniRtcParams{} selects LowLoad.
    /// INI mode reads [video encoding] disable_desktop_realtime_rate_control.
    MiniRtcDesktopEncodingMode desktop_encoding_mode;
@@ -15,39 +17,11 @@
  
  /// Parameters updated together by MiniRtcUpdateConnectionParams.
  /// With {} the codec is H.264, hardware acceleration and TURN are off, and
---- a/src/pc/peer_connection.h
-+++ b/src/pc/peer_connection.h
-@@ -86,6 +86,8 @@
-   int relay_start_bitrate_bps;
-   bool disable_receiver_padding_probing;
-   MiniRtcDesktopEncodingMode desktop_encoding_mode;
-+  bool preserve_media_on_signal_loss = false;
-+  const char* managed_signal_ca_pem = nullptr;
- } PeerConnectionParams;
- 
- class PeerConnection {
-@@ -277,6 +279,7 @@
-   MiniRtcOnSignalStatus on_signal_status_ = nullptr;
-   MiniRtcOnSignalMessage on_signal_message_ = nullptr;
-   MiniRtcOnSignalExchange on_signal_exchange_ = nullptr;
-+  bool preserve_media_on_signal_loss_ = false;
-   MiniRtcOnConnectionStatus on_connection_status_ = nullptr;
-   MiniRtcOnNetStatusReport on_net_status_report_ = nullptr;
-   void* user_data_ = nullptr;
---- a/src/rtc/minirtc_inner.cpp
-+++ b/src/rtc/minirtc_inner.cpp
-@@ -90,6 +90,8 @@
-   peer_ptr->pc_params.on_connection_status = params->on_connection_status;
-   peer_ptr->pc_params.on_net_status_report = params->on_net_status_report;
- 
-+  peer_ptr->pc_params.preserve_media_on_signal_loss = params->preserve_media_on_signal_loss;
-+  peer_ptr->pc_params.managed_signal_ca_pem = params->managed_signal_ca_pem;
-   peer_ptr->pc_params.user_id = params->user_id;
-   peer_ptr->pc_params.user_data = params->user_data;
- 
+diff --git a/src/pc/peer_connection.cpp b/src/pc/peer_connection.cpp
+index 798d908..32cd34b 100644
 --- a/src/pc/peer_connection.cpp
 +++ b/src/pc/peer_connection.cpp
-@@ -357,6 +357,7 @@
+@@ -357,6 +357,7 @@ int PeerConnection::Init(PeerConnectionParams params) {
  
    on_signal_message_ = params.on_signal_message;
    on_signal_exchange_ = params.on_signal_exchange;
@@ -55,7 +29,7 @@
  
    on_receive_ws_msg_ = [this](const std::string& msg) {
      if (ExchangeSignal(MiniRtcSignalExchangeStage::IncomingMessage, msg) != 0) return;
-@@ -408,13 +409,13 @@
+@@ -408,13 +409,13 @@ int PeerConnection::Init(PeerConnectionParams params) {
      } else if (WsStatus::WsFailed == ws_status) {
        ws_status_ = WsStatus::WsFailed;
        SetSignalStatus(MiniRtcSignalStatus::MiniRtcSignalFailed);
@@ -71,7 +45,7 @@
        on_signal_status_(MiniRtcSignalStatus::MiniRtcSignalClosed, user_id_.data(),
                          user_id_.size(), user_data_);
      } else if (WsStatus::WsReconnecting == ws_status) {
-@@ -425,13 +426,13 @@
+@@ -425,13 +426,13 @@ int PeerConnection::Init(PeerConnectionParams params) {
      } else if (WsStatus::WsServerClosed == ws_status) {
        ws_status_ = WsStatus::WsServerClosed;
        SetSignalStatus(MiniRtcSignalStatus::MiniRtcSignalServerClosed);
@@ -87,7 +61,7 @@
        on_signal_status_(MiniRtcSignalStatus::MiniRtcSignalTlsCertError, user_id_.data(),
                          user_id_.size(), user_data_);
      }
-@@ -439,6 +440,8 @@
+@@ -439,6 +440,8 @@ int PeerConnection::Init(PeerConnectionParams params) {
  
    clock_ = std::make_shared<SystemClock>();
    ws_transport_ = std::make_shared<WsClient>(on_receive_ws_msg_, on_ws_status_);
@@ -96,39 +70,65 @@
    signal_sender_ = std::make_shared<CallbackSignalSender>(
        [ws = ws_transport_](const std::string& message) {
          if (ws->GetStatus() != WsStatus::WsOpened) return -1;
---- a/src/ws/ws_client.h
-+++ b/src/ws/ws_client.h
-@@ -58,6 +58,8 @@
-   ~WsClient();
+diff --git a/src/pc/peer_connection.h b/src/pc/peer_connection.h
+index cb7e889..3737ca7 100644
+--- a/src/pc/peer_connection.h
++++ b/src/pc/peer_connection.h
+@@ -50,7 +50,7 @@ typedef void (*MiniRtcOnNetStatusReport)(const char*, const size_t, MiniRtcTrave
  
-  public:
-+  // Call before Connect; owns its deployment trust configuration thereafter.
-+  void SetManagedTLS(std::string pem) { managed_tls_ = true; managed_ca_pem_ = std::move(pem); }
-   void Shutdown();
+ typedef void (*MiniRtcOnSignalMessage)(const char*, size_t, void*);
  
-   int Connect(const std::string& uri);
-@@ -102,6 +104,8 @@
-   void OnMessage(websocketpp::connection_hdl hdl, client::message_ptr msg);
+-typedef struct {
++typedef struct PeerConnectionParams {
+   bool use_cfg_file;
+   const char* cfg_path;
  
-  private:
-+  bool managed_tls_ = false;
-+  std::string managed_ca_pem_;
-   static void LoadTlsSystemRootCertificates(SSL_CTX* ssl_ctx);
+@@ -86,6 +86,8 @@ typedef struct {
+   int relay_start_bitrate_bps;
+   bool disable_receiver_padding_probing;
+   MiniRtcDesktopEncodingMode desktop_encoding_mode;
++  bool preserve_media_on_signal_loss = false;
++  const char* managed_signal_ca_pem = nullptr;
+ } PeerConnectionParams;
  
-   static bool VerifyTlsWithSystemTrust(X509_STORE_CTX* store_ctx,
+ class PeerConnection {
+@@ -277,6 +279,7 @@ class PeerConnection {
+   MiniRtcOnSignalStatus on_signal_status_ = nullptr;
+   MiniRtcOnSignalMessage on_signal_message_ = nullptr;
+   MiniRtcOnSignalExchange on_signal_exchange_ = nullptr;
++  bool preserve_media_on_signal_loss_ = false;
+   MiniRtcOnConnectionStatus on_connection_status_ = nullptr;
+   MiniRtcOnNetStatusReport on_net_status_report_ = nullptr;
+   void* user_data_ = nullptr;
+diff --git a/src/rtc/minirtc_inner.cpp b/src/rtc/minirtc_inner.cpp
+index 23a4ddf..a8d6897 100644
+--- a/src/rtc/minirtc_inner.cpp
++++ b/src/rtc/minirtc_inner.cpp
+@@ -90,6 +90,8 @@ MiniRtcPeerPtr* MiniRtcCreatePeerWithVideoCodec(const MiniRtcParams* params,
+   peer_ptr->pc_params.on_connection_status = params->on_connection_status;
+   peer_ptr->pc_params.on_net_status_report = params->on_net_status_report;
+ 
++  peer_ptr->pc_params.preserve_media_on_signal_loss = params->preserve_media_on_signal_loss;
++  peer_ptr->pc_params.managed_signal_ca_pem = params->managed_signal_ca_pem;
+   peer_ptr->pc_params.user_id = params->user_id;
+   peer_ptr->pc_params.user_data = params->user_data;
+ 
+diff --git a/src/ws/ws_client.cpp b/src/ws/ws_client.cpp
+index 228e80c..32e94a2 100644
 --- a/src/ws/ws_client.cpp
 +++ b/src/ws/ws_client.cpp
-@@ -9,9 +9,7 @@
+@@ -9,9 +9,8 @@
  #if defined(__APPLE__)
  #include <TargetConditionals.h>
  #endif
 -#if defined(__ANDROID__)
  #include <asio/ssl/host_name_verification.hpp>
 -#endif
++#include <stdexcept>
  
  #include "log.h"
  
-@@ -799,6 +797,14 @@
+@@ -799,6 +798,14 @@ ssl_context_ptr WsClient::OnTlsInit(websocketpp::connection_hdl) {
                           asio::ssl::verify_fail_if_no_peer_cert);
  
      LoadTlsSystemRootCertificates(ctx->native_handle());
@@ -143,7 +143,7 @@
  
      std::weak_ptr<WsClient> weak_self = shared_from_this();
      ctx->set_verify_callback(
-@@ -810,6 +816,8 @@
+@@ -810,6 +817,8 @@ ssl_context_ptr WsClient::OnTlsInit(websocketpp::connection_hdl) {
          });
    } catch (std::exception& e) {
      LOG_ERROR("TLS init error: {}", e.what());
@@ -152,7 +152,7 @@
    }
    return ctx;
  }
-@@ -819,7 +827,8 @@
+@@ -819,7 +828,8 @@ bool WsClient::OnTlsVerify(bool preverified,
    if (!preverified &&
        VerifyTlsWithSystemTrust(ctx.native_handle(), uri_)) {
      tls_failure_count_ = 0;
@@ -162,7 +162,7 @@
    }
  
  #if defined(__ANDROID__)
-@@ -832,6 +841,12 @@
+@@ -832,6 +842,12 @@ bool WsClient::OnTlsVerify(bool preverified,
      preverified = false;
    }
  #endif
@@ -175,3 +175,25 @@
    if (!preverified) {
  #if defined(__ANDROID__)
      LogTlsVerificationError(ctx.native_handle());
+diff --git a/src/ws/ws_client.h b/src/ws/ws_client.h
+index bbc2970..1b74671 100644
+--- a/src/ws/ws_client.h
++++ b/src/ws/ws_client.h
+@@ -58,6 +58,8 @@ class WsClient : public std::enable_shared_from_this<WsClient> {
+   ~WsClient();
+ 
+  public:
++  // Call before Connect; owns its deployment trust configuration thereafter.
++  void SetManagedTLS(std::string pem) { managed_tls_ = true; managed_ca_pem_ = std::move(pem); }
+   void Shutdown();
+ 
+   int Connect(const std::string& uri);
+@@ -102,6 +104,8 @@ class WsClient : public std::enable_shared_from_this<WsClient> {
+   void OnMessage(websocketpp::connection_hdl hdl, client::message_ptr msg);
+ 
+  private:
++  bool managed_tls_ = false;
++  std::string managed_ca_pem_;
+   static void LoadTlsSystemRootCertificates(SSL_CTX* ssl_ctx);
+ 
+   static bool VerifyTlsWithSystemTrust(X509_STORE_CTX* store_ctx,
