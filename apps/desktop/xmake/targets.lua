@@ -718,6 +718,8 @@ function setup_targets()
         set_kind("object")
         on_load(function (target)
             if managed_role ~= "standalone" then
+                assert(io.readfile("deps/submodules/minirtc/src/api/minirtc.h"):find("MINIRTC_MANAGED_TRANSPORT_V1", 1, true),
+                    "Run python scripts/prepare_managed_sdk.py before configuring managed clients")
                 assert(target:is_plat("windows") and target:is_arch("x64", "x86_64"),
                     "Managed native clients currently target Windows x64")
                 assert(not has_config("CROSSDESK_BUILD_CLI"),

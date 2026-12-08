@@ -45,6 +45,7 @@ void PeerEventHandler::OnReceiveVideoBuffer(
   }
 
   std::string remote_id = handler->ConnectionKey(user_id, user_id_size);
+  if (handler->IsManaged() && !handler->ManagedAllowed(remote_id)) return;
   auto props = runtime->FindRemoteSession(remote_id);
   if (!props) return;
 
@@ -282,6 +283,9 @@ void PeerEventHandler::OnReceiveAudioBuffer(
   if (runtime->unattended_host_) {
     return;
   }
+
+  if (handler->IsManaged() &&
+      !handler->ManagedAllowed(handler->ConnectionKey(user_id, user_id_size))) return;
 
   std::lock_guard delivery_lock(runtime->audio_delivery_mutex_);
   const auto session =

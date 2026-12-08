@@ -6,9 +6,11 @@
 #include "ice_server_config.h"
 #include "managed_controller_api.h"
 #include "managed_protocol.h"
+#include "managed_transport.h"
 using namespace crossdesk::managed;
 int main() {
   std::unique_ptr<Session> session;
+  std::unique_ptr<Transport> transport;
   std::unique_ptr<ControllerAPI> api;
   std::string line;
   while (std::getline(std::cin, line)) {
@@ -28,6 +30,32 @@ int main() {
                     r.at("owner_id"), r.value("device_id", std::string()),
                     r.value("generation", int64_t(0))});
         result = {{"public_key", session->PublicKey()}};
+      } else if (op == "transport_wrap") {
+        transport = std::make_unique<Transport>(std::move(session));
+      } else if (op.rfind("transport_", 0) == 0) {
+        if (!transport) throw std::runtime_error("transport init");
+        if (op == "transport_outgoing")
+          result = transport->Outgoing(r.at("ticket"), now);
+        else if (op == "transport_incoming")
+          transport->Incoming(r.at("message"), now);
+        else if (op == "transport_offer")
+          transport->Offer(r.at("message"));
+        else if (op == "transport_connected" || op == "transport_receive") {
+          auto action =
+              op == "transport_connected"
+                  ? transport->Connected(r.at("remote"), now)
+                  : transport->Receive(r.at("remote"), r.at("message"), now);
+          result = {{"message", action.message}, {"admitted", action.admitted}};
+        } else if (op == "transport_allowed")
+          result = {{"allowed", transport->Allowed(r.at("remote"))}};
+        else if (op == "transport_drop")
+          transport->Drop(r.at("remote"));
+        else if (op == "transport_expire")
+          result = {{"expired", transport->Expire(now)}};
+        else if (op == "transport_restart")
+          transport->RestartLogin(r.at("grant"), now);
+        else
+          throw std::runtime_error("transport operation");
       } else if (op == "api_init") {
         api = std::make_unique<ControllerAPI>(
             Deployment{r.at("origin"), r.at("platform_key"),

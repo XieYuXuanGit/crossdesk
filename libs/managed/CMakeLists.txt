@@ -6,7 +6,7 @@ if(NOT JSON_INCLUDE_DIR)
   find_path(JSON_INCLUDE_DIR nlohmann/json.hpp REQUIRED)
 endif()
 find_path(HTTPLIB_INCLUDE_DIR httplib.h REQUIRED)
-add_library(cross_managed_protocol STATIC src/managed_protocol.cpp src/managed_controller_api.cpp)
+add_library(cross_managed_protocol STATIC src/managed_protocol.cpp src/managed_controller_api.cpp src/managed_transport.cpp)
 target_compile_features(cross_managed_protocol PUBLIC cxx_std_17)
 target_include_directories(cross_managed_protocol PUBLIC include "${JSON_INCLUDE_DIR}" PRIVATE "${HTTPLIB_INCLUDE_DIR}")
 target_link_libraries(cross_managed_protocol PUBLIC OpenSSL::Crypto OpenSSL::SSL

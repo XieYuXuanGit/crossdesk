@@ -19,9 +19,10 @@ import (
 )
 
 type nativeDriver struct {
-	in  io.WriteCloser
-	out *bufio.Scanner
-	t   *testing.T
+	command *exec.Cmd
+	in      io.WriteCloser
+	out     *bufio.Scanner
+	t       *testing.T
 }
 
 func nativePeer(t *testing.T, s *Server, role, owner, device string, generation int64) (*nativeDriver, string) {
@@ -46,7 +47,7 @@ func nativePeer(t *testing.T, s *Server, role, owner, device string, generation 
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { in.Close(); cancel(); command.Wait() })
-	d := &nativeDriver{in, bufio.NewScanner(out), t}
+	d := &nativeDriver{command, in, bufio.NewScanner(out), t}
 	d.out.Buffer(make([]byte, 4096), 128*1024)
 	r := d.ok(map[string]any{"op": "init", "role": role, "owner_id": owner, "device_id": device, "generation": generation, "platform_key": base64.RawURLEncoding.EncodeToString(s.cfg.SigningKey.Public().(ed25519.PublicKey))})
 	return d, r["public_key"].(string)
@@ -60,7 +61,7 @@ func (d *nativeDriver) call(in map[string]any, want bool) map[string]any {
 		d.t.Fatal(e)
 	}
 	if !d.out.Scan() {
-		d.t.Fatal("native driver terminated", d.out.Err())
+		d.t.Fatal("native driver terminated", d.out.Err(), d.command.Wait())
 	}
 	var r struct {
 		OK     bool           `json:"ok"`
@@ -258,4 +259,86 @@ func TestNativeControllerHTTPSAccountAndDeviceFlow(t *testing.T) {
 	if redirected.Load() != 0 {
 		t.Fatal("native credentials followed HTTP redirect")
 	}
+}
+
+func TestNativeTransportRequiresMutualAdmission(t *testing.T) {
+	if os.Getenv("CROSS_NATIVE_PROTOCOL_TEST") == "" {
+		t.Skip("C++ driver required")
+	}
+	s := fixture(t)
+	ts := httptest.NewServer(s)
+	t.Cleanup(ts.Close)
+	t.Cleanup(s.Close)
+	owner, token := newUser(t, s, "transportuser")
+	id, hc, _ := activeSignalDevice(t, s, owner, token)
+	host, hk := nativePeer(t, s, "agent", owner, id, 1)
+	hc.PeerKey = hk
+	agent := nativeLogin(t, host, ts.URL, testGrant(t, s, hc))
+	controller, ck := nativePeer(t, s, "controller", owner, "", 0)
+	cg := permitValue(mustCall(t, s, "POST", "/api/controller/grant", token, map[string]string{"peer_key": ck}, 200))
+	control := nativeLogin(t, controller, ts.URL, cg)
+	cid := permitData(t, cg).SignalID
+	aid := hc.SignalID
+	host.ok(map[string]any{"op": "transport_wrap"})
+	controller.ok(map[string]any{"op": "transport_wrap"})
+	ticket := permitValue(mustCall(t, s, "POST", "/api/devices/"+id+"/connect", token, map[string]string{"peer_key": ck}, 200))
+	join := controller.ok(map[string]any{"op": "transport_outgoing", "ticket": ticket})
+	writeSignal(t, control, join)
+	joined := readSignal(t, agent)
+	host.ok(map[string]any{"op": "transport_incoming", "message": joined})
+	writeSignal(t, agent, map[string]any{"type": "offer", "user_id": aid, "remote_user_id": cid, "transmission_id": aid, "sdp": "transport-test"})
+	offer := readSignal(t, control)
+	controller.ok(map[string]any{"op": "transport_offer", "message": offer})
+	allowed := func(d *nativeDriver, remote string, want bool) {
+		t.Helper()
+		if d.ok(map[string]any{"op": "transport_allowed", "remote": remote})["allowed"] != want {
+			t.Fatal("incorrect media admission")
+		}
+	}
+	allowed(host, cid, false)
+	allowed(controller, aid, false)
+	challenge := host.ok(map[string]any{"op": "transport_connected", "remote": cid})
+	if challenge["admitted"] != false {
+		t.Fatal("agent admitted before proof")
+	}
+	// Data can arrive before the controller's local Connected callback.
+	proof := controller.ok(map[string]any{"op": "transport_receive", "remote": aid, "message": challenge["message"]})
+	allowed(controller, aid, false)
+	ack := host.ok(map[string]any{"op": "transport_receive", "remote": cid, "message": proof["message"]})
+	if ack["admitted"] != true {
+		t.Fatal("agent did not complete proof")
+	}
+	ready := controller.ok(map[string]any{"op": "transport_receive", "remote": aid, "message": ack["message"]})
+	if ready["admitted"] != false {
+		t.Fatal("controller released before transport Connected")
+	}
+	allowed(controller, aid, false)
+	ready = controller.ok(map[string]any{"op": "transport_connected", "remote": aid})
+	if ready["admitted"] != true {
+		t.Fatal("controller did not release authenticated transport")
+	}
+	allowed(host, cid, true)
+	allowed(controller, aid, true)
+	// MiniRTC reports route telemetry once ICE connects. It cannot grant a new
+	// route, but must not accidentally disconnect the authenticated socket.
+	writeSignal(t, agent, map[string]any{"type": "session_route", "transmission_id": aid, "remote_user_id": cid, "route_generation": joined["route_generation"], "route": "direct"})
+	writeSignal(t, agent, map[string]any{"type": "session_report", "transmission_id": aid, "remote_user_id": cid, "alive": true})
+	writeSignal(t, agent, map[string]any{"type": "offer", "user_id": aid, "remote_user_id": cid, "transmission_id": aid, "sdp": "same-route-renegotiation"})
+	controller.ok(map[string]any{"op": "transport_offer", "message": readSignal(t, control)})
+	allowed(controller, aid, true)
+	duplicate := controller.ok(map[string]any{"op": "transport_connected", "remote": aid})
+	if duplicate["admitted"] != false {
+		t.Fatal("Connected released more than once")
+	}
+	host.ok(map[string]any{"op": "transport_expire", "now": time.Now().Add(time.Hour).Unix()})
+	allowed(host, cid, true)
+	// Re-authenticating signaling does not revoke already authenticated media.
+	hc.JTI = randomToken()
+	hc.Expires = time.Now().Add(time.Minute).Unix()
+	host.ok(map[string]any{"op": "transport_restart", "grant": testGrant(t, s, hc)})
+	allowed(host, cid, true)
+	host.ok(map[string]any{"op": "transport_drop", "remote": cid})
+	allowed(host, cid, false)
+	controller.reject(map[string]any{"op": "transport_receive", "remote": aid, "message": ack["message"]})
+	allowed(controller, aid, false)
 }

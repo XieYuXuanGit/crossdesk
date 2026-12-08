@@ -12,6 +12,11 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include <functional>
+#include <set>
+
+#include "managed_controller_api.h"
+#include "managed_transport.h"
 
 #include "minirtc.h"
 #include "runtime/session_lifecycle.h"
@@ -36,6 +41,15 @@ public:
   std::string ConnectionKey(const char* id, size_t size) const;
   std::string WireId(const std::string& key) const;
   bool DataAllowed() const;
+  using GrantProvider = std::function<managed::Json(const std::string&)>;
+  void BindManaged(std::shared_ptr<managed::Transport> transport,
+                   managed::Deployment deployment, GrantProvider grant,
+                   managed::Json ticket = {}, std::string target = {});
+  bool ManagedAllowed(const std::string& remote) const;
+  bool IsManaged() const { return bool(managed_); }
+  void SetManagedPeer(MiniRtcPeerPtr* peer) { managed_peer_ = peer; }
+  const char* ManagedCA() const { return managed_deployment_.tls_ca_pem.c_str(); }
+  std::vector<std::string> ManagedFailures();
   bool IsDirect() const { return direct_bound_; }
   void SetDirectPeer(MiniRtcPeerPtr* peer) { direct_peer_ = peer; }
   MiniRtcPeerPtr* DirectPeer() const { return direct_peer_; }
@@ -77,6 +91,23 @@ public:
                                 void *user_data);
 
 private:
+  int ManagedSignal(MiniRtcSignalExchangeStage stage, const char* message,
+                    size_t size, char* response, size_t capacity);
+  bool ManagedData(const std::string& remote, const char* data, size_t size,
+                   const std::string& label);
+  void ManagedAction(const std::string& remote, managed::Transport::Action action);
+  void ManagedReject(const std::string& remote);
+  void FlushManagedData(const std::string& remote);
+  std::shared_ptr<managed::Transport> managed_;
+  managed::Deployment managed_deployment_;
+  GrantProvider managed_grant_;
+  managed::Json managed_ticket_;
+  std::string managed_target_;
+  MiniRtcPeerPtr* managed_peer_ = nullptr;
+  bool managed_login_started_ = false, managed_join_sent_ = false;
+  std::mutex managed_pending_mutex_;
+  std::set<std::string> managed_failures_;
+  std::map<std::string, std::vector<std::string>> managed_early_data_;
   static void DispatchConnectionStatus(MiniRtcConnectionStatus status, const char* id,
                                        size_t size, void* context);
   static void SendClientInfo(MiniRtcPeerPtr* peer, const std::string& client_id);

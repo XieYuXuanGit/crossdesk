@@ -2,7 +2,7 @@ name: Managed Windows native preview
 on:
   push:
     branches: [feature/managed-platform]
-    paths: ['apps/desktop/**', 'libs/managed/**', 'xmake.lua', '.github/scripts/managed-native-config.lua', '.github/workflows/managed-native.yml']
+    paths: ['apps/desktop/**', 'libs/managed/**', 'deps/patches/**', 'scripts/prepare_managed_sdk.py', 'xmake.lua', '.github/scripts/managed-native-config.lua', '.github/workflows/managed-native.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,6 +31,8 @@ jobs:
       - uses: ./.github/actions/ensure-xmake
         with:
           minimum-version: '3.1.1'
+      - name: Prepare managed MiniRTC transport
+        run: python scripts/prepare_managed_sdk.py
       - name: Compile both fixed roles
         shell: pwsh
         run: |

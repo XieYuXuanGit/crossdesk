@@ -181,9 +181,14 @@ func (h *signalHub) serve(w http.ResponseWriter, r *http.Request) {
 			if !h.relay(p, m) {
 				return
 			}
-		case "leave_transmission":
+		case "leave_transmission", "user_leave_transmission":
 			h.leave(p, m)
-		case "client_info":
+		case "disconnect_peer":
+			if m.RemoteID == "" {
+				return
+			}
+			h.leave(p, m)
+		case "client_info", "session_route", "session_report", "join_first_frame", "join_receipt":
 		// Native clients announce a bounded version/platform message after login.
 		// Metadata never establishes identity, authorization or a routing target.
 		default:
@@ -327,6 +332,12 @@ func (h *signalHub) removeRoute(id, reason string) {
 		return
 	}
 	delete(h.routes, id)
+	// Losing signaling must not terminate already authenticated media. Drop the
+	// route so no new negotiation can use it; explicit logout/revoke/leave still
+	// sends a termination notification. Pending native handshakes expire locally.
+	if reason == "disconnected" {
+		return
+	}
 	for _, p := range []*signalPeer{route.agent, route.controller} {
 		other := route.agent
 		if p == route.agent {
@@ -339,7 +350,12 @@ func (h *signalHub) leave(p *signalPeer, m signalMessage) {
 	h.Lock()
 	defer h.Unlock()
 	for id, route := range h.routes {
-		if (route.controller == p || route.agent == p) && route.agent.claims.SignalID == m.TransmissionID {
+		other := route.agent
+		if p == route.agent {
+			other = route.controller
+		}
+		if (route.controller == p || route.agent == p) && route.agent.claims.SignalID == m.TransmissionID &&
+			(m.Type != "disconnect_peer" || other.claims.SignalID == m.RemoteID) {
 			h.removeRoute(id, "left")
 		}
 	}

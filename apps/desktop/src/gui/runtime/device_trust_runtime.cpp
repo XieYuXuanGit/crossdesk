@@ -15,9 +15,10 @@ void GuiRuntime::InitializeTrustedDevices(const std::filesystem::path& directory
 }
 
 bool GuiRuntime::TrustedControllerAllowed(const std::string& id) {
-  // Legacy allowlists/passwords never grant managed admission. The managed
-  // transport's per-channel proof gate must be wired before enabling media.
-  if constexpr (managed::IsManaged()) return false;
+  if constexpr (managed::IsManaged()) {
+    const auto events = ControllerEvents(id);
+    return events && events->ManagedAllowed(id);
+  }
 #ifdef _WIN32
   if (managed_host_frontend_ && id.rfind("lan/", 0) != 0) {
     std::lock_guard lock(local_host_state_mutex_);
@@ -31,6 +32,7 @@ bool GuiRuntime::TrustedControllerAllowed(const std::string& id) {
 }
 
 bool GuiRuntime::BeginControllerTrust(const std::string& id, PeerEventHandler* events) {
+  if constexpr (managed::IsManaged()) return events && events->ManagedAllowed(id);
   if (managed_host_frontend_ && !events->IsDirect()) return TrustedControllerAllowed(id);
   const bool required = config_center_->IsTrustedDevicesOnly();
   std::lock_guard lock(controller_trust_mutex_);
@@ -79,6 +81,7 @@ int GuiRuntime::SendTrustMessage(const std::string& id, const nlohmann::json& me
 
 bool GuiRuntime::HandleDeviceTrustMessage(const std::string& id, PeerEventHandler* events,
                                          const char* data, size_t size) {
+  if constexpr (managed::IsManaged()) return false;
   if (!data || size > 4096) return false;
   const auto message = nlohmann::json::parse(data, data + size, nullptr, false);
   if (!message.is_object()) return false;

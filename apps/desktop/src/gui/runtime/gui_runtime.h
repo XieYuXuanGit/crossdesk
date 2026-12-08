@@ -97,6 +97,11 @@ class GuiRuntime : protected gui_detail::GuiState {
   // before releasing that lock, so removal cannot race a raw Peer use.
   std::map<std::string, LanController> lan_controllers_;
   int CreateConnectionPeer();
+  MiniRtcParams ManagedPeerParams(PeerEventHandler* events,
+                                 const managed::Deployment& deployment);
+  void ConnectManaged(managed::PreparedConnection prepared,
+                      std::shared_ptr<managed::ControllerAPI> api);
+  void TickManagedConnections();
   int ConnectTo(const std::string& remote_id, const char* password,
                 bool remember_password, bool bypass_presence_check = false,
                 bool background = false);

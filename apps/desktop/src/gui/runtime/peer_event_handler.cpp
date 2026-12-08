@@ -91,6 +91,8 @@ int PeerEventHandler::OnSignalExchange(MiniRtcSignalExchangeStage stage, const c
   if (!handler || !message) return -1;
   auto callback = handler->EnterCallback();
   if (!callback) return -1;
+  if (handler->IsManaged())
+    return handler->ManagedSignal(stage, message, size, response, capacity);
   if (stage == MiniRtcSignalExchangeStage::IncomingMessage &&
       !handler->device_login_.Pending()) return 0;
   try {
@@ -110,6 +112,15 @@ void PeerEventHandler::OnSignalMessage(const char* message, size_t size,
   auto callback = handler->EnterCallback();
   if (!callback) return;
   GuiRuntime* runtime = &handler->owner_;
+  if (handler->IsManaged()) {
+    if (message && size <= 256 * 1024) {
+      const auto j = nlohmann::json::parse(message, message + size, nullptr, false);
+      if (j.is_object() && j.value("type", nlohmann::json{}) == "user_join_transmission" &&
+          j.value("status", nlohmann::json{}) == "failed" && !handler->managed_target_.empty())
+        handler->ManagedReject(handler->managed_target_);
+    }
+    return;
+  }
   if (!message || size == 0) {
     return;
   }
@@ -230,6 +241,28 @@ void PeerEventHandler::OnSignalStatus(MiniRtcSignalStatus status, const char* us
   GuiRuntime* runtime = &handler->owner_;
 
   std::string client_id(user_id, user_id_size);
+  if (handler->IsManaged()) {
+    const bool online = status == MiniRtcSignalStatus::MiniRtcSignalConnected;
+    if (handler->managed_target_.empty()) {
+      runtime->signal_status_ = status;
+      runtime->signal_connected_ = online;
+    } else if (auto props = runtime->FindRemoteSession(handler->managed_target_);
+               props && props->peer_events_.get() == handler) {
+      props->signal_status_ = status;
+      props->signal_connected_ = online;
+      if (online && !handler->managed_join_sent_) {
+        handler->managed_join_sent_ = true;
+        try {
+          const auto now = std::chrono::duration_cast<std::chrono::seconds>(
+              std::chrono::system_clock::now().time_since_epoch()).count();
+          const auto join = handler->managed_->Outgoing(handler->managed_ticket_, now).dump();
+          if (PeerSendSignalMessage(props->peer_, join.data(), join.size()) != 0)
+            handler->ManagedReject(handler->managed_target_);
+        } catch (...) { handler->ManagedReject(handler->managed_target_); }
+      }
+    }
+    return;
+  }
   if (client_id == runtime->client_id_) {
     runtime->announcements_.SetConnected(status == MiniRtcSignalStatus::MiniRtcSignalConnected);
     runtime->signal_status_ = status;
@@ -302,6 +335,23 @@ void PeerEventHandler::OnConnectionStatus(MiniRtcConnectionStatus status,
                                           void* context) {
   auto* handler = static_cast<PeerEventHandler*>(context);
   if (!handler) return;
+  if (handler->IsManaged()) {
+    auto callback = handler->EnterCallback();
+    if (!callback) return;
+    const std::string remote(user_id, size);
+    if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
+      try {
+        const auto now = std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        handler->ManagedAction(remote, handler->managed_->Connected(remote, now));
+      } catch (...) { handler->ManagedReject(remote); }
+      return;
+    }
+    if (status == MiniRtcConnectionStatus::MiniRtcConnectionDisconnected ||
+        status == MiniRtcConnectionStatus::MiniRtcConnectionFailed ||
+        status == MiniRtcConnectionStatus::MiniRtcConnectionClosed)
+      handler->managed_->Drop(remote);
+  }
   if (handler->direct_bound_) {
     auto callback = handler->EnterCallback();
     if (callback)

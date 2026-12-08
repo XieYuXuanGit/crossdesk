@@ -1254,7 +1254,11 @@ struct GuiApplication::SlintUi {
 #endif
 
   std::shared_ptr<managed::ControllerAPI> managed_api;
-  struct ManagedResult { std::string operation, error; nlohmann::json user, devices; };
+  struct ManagedResult {
+    std::string operation, error;
+    nlohmann::json user, devices;
+    std::optional<managed::PreparedConnection> connection;
+  };
   std::future<ManagedResult> managed_task;
 
   ~SlintUi() {
@@ -1536,12 +1540,16 @@ void GuiApplication::InitializeManagedUi() {
   });
   ui_->main->on_managed_refresh([this] { StartManagedAction("refresh"); });
   ui_->main->on_managed_logout([this] { StartManagedAction("logout"); });
+  ui_->main->on_managed_connect([this](slint::SharedString device) {
+    StartManagedAction("connect", std::string(device));
+  });
 }
 
 void GuiApplication::StartManagedAction(const std::string& operation,
                                        std::string username, std::string password) {
   if constexpr (managed::kBuildRole != managed::BuildRole::Controller) return;
   if (!ui_ || !ui_->managed_api || ui_->managed_task.valid()) return;
+  if (operation == "logout") CloseAllRemoteSessions();
   ui_->main->set_managed_busy(true);
   ui_->main->set_managed_error("");
   const auto api = ui_->managed_api;
@@ -1551,7 +1559,8 @@ void GuiApplication::StartManagedAction(const std::string& operation,
     result.operation = operation;
     try {
       if (operation == "login") result.user = api->Login(username, password);
-      if (operation == "logout") api->Logout();
+      if (operation == "connect") result.connection = api->Prepare(username);
+      else if (operation == "logout") api->Logout();
       else result.devices = api->Devices();
     } catch (const std::exception& e) {
       const std::string code = e.what();
@@ -1571,6 +1580,10 @@ void GuiApplication::PollManagedUi() {
   auto result = ui_->managed_task.get();
   ui_->main->set_managed_busy(false);
   ui_->main->set_managed_error(UiText(result.error));
+  if (result.connection) {
+    try { ConnectManaged(std::move(*result.connection), ui_->managed_api); }
+    catch (...) { ui_->main->set_managed_error("连接未能建立，或该设备已有会话。请关闭原会话后重试。"); }
+  }
   if (result.user.is_object()) {
     ui_->main->set_managed_authenticated(true);
     ui_->main->set_managed_account(UiText(result.user.at("username").get<std::string>()));
@@ -2849,6 +2862,7 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
 
 void GuiApplication::Tick() {
   PollManagedUi();
+  TickManagedConnections();
 #if _WIN32
   if (ui_) {
     ui_->session_end.Start();  // Retry a transient native-window creation failure.

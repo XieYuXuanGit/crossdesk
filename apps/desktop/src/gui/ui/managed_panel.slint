@@ -11,6 +11,7 @@ export component ManagedPanel inherits Rectangle {
     callback login(string, string);
     callback refresh();
     callback logout();
+    callback connect(string);
     callback close();
     background: #f4f7f6;
     VerticalLayout {
@@ -19,7 +20,7 @@ export component ManagedPanel inherits Rectangle {
             Text { text: root.role == 1 ? "cross 主控端" : "cross 被控端"; font-size: 24px; font-weight: 700; color: #183c2c; }
             Button { text: "退出程序"; clicked => { root.close(); } }
         }
-        Text { text: "开发预览 · 远控连接尚未开放"; color: #86632c; font-size: 13px; }
+        Text { text: "开发预览 · 仍需完成双机验收"; color: #86632c; font-size: 13px; }
         if root.role == 2: Text {
             text: "此端仅用于接收授权远控。被控服务与安装激活流程仍在接入中，当前不能接受连接。";
             wrap: word-wrap; color: #3a4e44;
@@ -53,6 +54,7 @@ export component ManagedPanel inherits Rectangle {
                             padding: 12px; spacing: 12px;
                             Text { text: device.name; color: #183c2c; overflow: elide; }
                             Text { text: device.status == "active" ? (device.online ? "在线" : "离线") : device.status == "pending" ? "待激活" : "已停用"; color: device.online ? #247552 : #687b70; }
+                            Button { text: "连接"; enabled: !root.busy && device.status == "active" && device.online; clicked => { root.connect(device.id); } }
                         }
                     }
                 }

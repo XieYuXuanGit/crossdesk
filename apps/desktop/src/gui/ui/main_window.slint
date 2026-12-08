@@ -378,6 +378,7 @@ export component MainWindow inherits Window {
     callback managed-login(string, string);
     callback managed-refresh();
     callback managed-logout();
+    callback managed-connect(string);
     callback managed-exit();
     title: root.window-title;
     out property <string> window-title: root.managed-role == 1 ? "cross 主控端" : root.managed-role == 2 ? "cross 被控端" : root.gallery-mode ? "cross " + GalleryStrings.texts[54] : "cross";
@@ -4184,6 +4185,7 @@ export component MainWindow inherits Window {
         login(username, password) => { root.managed-login(username, password); }
         refresh => { root.managed-refresh(); }
         logout => { root.managed-logout(); }
+        connect(device) => { root.managed-connect(device); }
         close => { root.managed-exit(); }
     }
 

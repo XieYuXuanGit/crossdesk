@@ -240,6 +240,53 @@ func TestPrivateSignalingRejectsRoleAndRouteSpoofing(t *testing.T) {
 	}
 }
 
+func TestPrivateSignalDetachPreservesMediaButExplicitRevocationDoesNot(t *testing.T) {
+	for _, reason := range []string{"disconnected", "revoked", "logged_out"} {
+		t.Run(reason, func(t *testing.T) {
+			h := newSignalHub(nil)
+			host := &signalPeer{claims: permitClaims{SignalID: "123456789"}, queue: make(chan any, 4), cancel: func() {}}
+			control := &signalPeer{claims: permitClaims{SignalID: "C-234567890"}, queue: make(chan any, 4), cancel: func() {}}
+			h.peers[host.claims.SignalID] = host
+			h.peers[control.claims.SignalID] = control
+			h.routes[control.claims.SignalID] = &signalRoute{agent: host, controller: control}
+			h.detachLocked(control, reason)
+			if len(h.routes) != 0 || h.peers[control.claims.SignalID] != nil {
+				t.Fatal("stale authorized signaling route retained")
+			}
+			want := 1
+			if reason == "disconnected" {
+				want = 0
+			}
+			if len(host.queue) != want {
+				t.Fatal("incorrect media termination notification", reason)
+			}
+		})
+	}
+}
+
+func TestPrivateNativeDisconnectIsSelective(t *testing.T) {
+	h := newSignalHub(nil)
+	peer := func(id string) *signalPeer {
+		return &signalPeer{claims: permitClaims{SignalID: id}, queue: make(chan any, 4), cancel: func() {}}
+	}
+	host, one, two := peer("123456789"), peer("C-234567890"), peer("C-345678901")
+	for _, c := range []*signalPeer{one, two} {
+		h.routes[c.claims.SignalID] = &signalRoute{agent: host, controller: c}
+	}
+	h.leave(two, signalMessage{Type: "disconnect_peer", TransmissionID: host.claims.SignalID, RemoteID: one.claims.SignalID})
+	if len(h.routes) != 2 {
+		t.Fatal("controller disconnected another controller")
+	}
+	h.leave(host, signalMessage{Type: "disconnect_peer", TransmissionID: host.claims.SignalID, RemoteID: one.claims.SignalID})
+	if len(h.routes) != 1 || h.routes[two.claims.SignalID] == nil || len(two.queue) != 0 || len(one.queue) != 1 {
+		t.Fatal("selective disconnect affected unrelated session")
+	}
+	h.leave(two, signalMessage{Type: "user_leave_transmission", TransmissionID: host.claims.SignalID})
+	if len(h.routes) != 0 || len(two.queue) != 1 {
+		t.Fatal("native leave did not close route")
+	}
+}
+
 func TestPrivateSessionConcurrentConsumptionAndDatabaseOutage(t *testing.T) {
 	s := fixture(t)
 	defer s.Close()

@@ -23,6 +23,8 @@ class ControllerAPI {
   Json Login(const std::string& username, const std::string& password);
   Json Devices();
   PreparedConnection Prepare(const std::string& device_id);
+  Json Grant(const std::string& peer_key);
+  const Deployment& Configuration() const { return config_; }
   void Logout();  // Local credentials are erased even when the API is offline.
  private:
   Json Request(const char* method, const std::string& path, const Json& body);

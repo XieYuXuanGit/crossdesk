@@ -27,6 +27,7 @@ class Session {
   Session(std::string platform_key, Binding binding);
   std::string PublicKey() const;
   void SetGrant(const Json& grant, int64_t now);
+  void RestartLogin(const Json& grant, int64_t now);
   void RefreshAgentGrant(const Json& grant, int64_t now);
   Json BeginLogin(int64_t now);
   Json AnswerLogin(const Json& challenge, int64_t now);
@@ -43,6 +44,11 @@ class Session {
   Json Prove(const Json& challenge, const Json& ticket, int64_t now) const;
   void AcceptProof(const std::string& connection, const Json& proof,
                    int64_t now);
+  Json Ready(const std::string& connection) const;
+  void ConfirmReady(const Json& challenge, const Json& ready,
+                    const Json& ticket, int64_t now) const;
+  Json ValidateIncoming(const Json& joined, int64_t now) const;
+  Role PeerRole() const { return binding_.role; }
   bool Admitted(const std::string& connection) const;
   void Forget(const std::string& connection);
   const std::string& SignalID() const { return signal_id_; }

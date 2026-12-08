@@ -220,6 +220,25 @@ void Session::SetGrant(const Json& grant, int64_t now) {
   signal_id_ = Text(claims_, "signal_id");
   phase_ = Phase::Ready;
 }
+void Session::RestartLogin(const Json& grant, int64_t now) {
+  auto claims = Verify(grant, "cross-private-signal", now);
+  CheckGrant(claims, public_key_);
+  if (binding_.role == Role::Agent && !signal_id_.empty())
+    Require(Text(claims, "signal_id") == signal_id_, "GRANT_BINDING_MISMATCH");
+  // A signaling outage must not revoke authenticated media transports. Pending
+  // handshakes, however, cannot survive a new signaling authentication epoch.
+  for (auto it = admissions_.begin(); it != admissions_.end();) {
+    if (!it->second.admitted)
+      it = admissions_.erase(it);
+    else
+      ++it;
+  }
+  grant_ = grant;
+  claims_ = std::move(claims);
+  signal_id_ = Text(claims_, "signal_id");
+  phase_ = Phase::Ready;
+}
+
 void Session::RefreshAgentGrant(const Json& grant, int64_t now) {
   Require(Authenticated() && binding_.role == Role::Agent,
           "AGENT_ROLE_REQUIRED");
@@ -313,6 +332,23 @@ bool Session::Admitted(const std::string& connection) const {
 void Session::Forget(const std::string& connection) {
   admissions_.erase(connection);
 }
+Json Session::ValidateIncoming(const Json& joined, int64_t now) const {
+  Require(Authenticated() && binding_.role == Role::Agent,
+          "AGENT_ROLE_REQUIRED");
+  auto t = Verify(joined.at("managed_ticket"), "cross-private-session", now);
+  Require(Text(joined, "type") == "user_join_transmission" &&
+              Text(joined, "status") == "success" &&
+              Text(joined, "transmission_id") == signal_id_ &&
+              Text(t, "signal_id") == signal_id_ &&
+              Text(t, "role") == "controller" &&
+              Text(t, "device_id") == binding_.device_id &&
+              Positive(t, "generation") == binding_.generation &&
+              Text(t, "peer_key") == Text(joined, "managed_peer_key") &&
+              Signal(Text(joined, "user_id"), true),
+          "SESSION_BINDING_MISMATCH");
+  return t;
+}
+
 Json Session::Challenge(const std::string& connection, const Json& joined,
                         int64_t now) {
   Require(Authenticated() && binding_.role == Role::Agent,
@@ -328,17 +364,7 @@ Json Session::Challenge(const std::string& connection, const Json& joined,
           "ADMISSION_ALREADY_STARTED");
   CheckGrant(Verify(grant_, "cross-private-signal", now), public_key_);
   auto ticket = joined.at("managed_ticket");
-  auto t = Verify(ticket, "cross-private-session", now);
-  Require(Text(joined, "type") == "user_join_transmission" &&
-              Text(joined, "status") == "success" &&
-              Text(joined, "transmission_id") == signal_id_ &&
-              Text(t, "signal_id") == signal_id_ &&
-              Text(t, "role") == "controller" &&
-              Text(t, "device_id") == binding_.device_id &&
-              Positive(t, "generation") == binding_.generation &&
-              Text(t, "peer_key") == Text(joined, "managed_peer_key") &&
-              Signal(Text(joined, "user_id"), true),
-          "SESSION_BINDING_MISMATCH");
+  auto t = ValidateIncoming(joined, now);
   for (auto i = consumed_tickets_.begin(); i != consumed_tickets_.end();) {
     if (i->second <= now)
       i = consumed_tickets_.erase(i);
@@ -411,4 +437,28 @@ void Session::AcceptProof(const std::string& connection, const Json& proof,
              ProofTranscript(a.challenge));
   a.admitted = true;
 }
+Json Session::Ready(const std::string& connection) const {
+  const auto it = admissions_.find(connection);
+  Require(it != admissions_.end() && it->second.admitted,
+          "SESSION_NOT_ADMITTED");
+  const auto& challenge = it->second.challenge;
+  return {{"type", "managed_session_ready"},
+          {"version", 1},
+          {"nonce", Text(challenge, "nonce")},
+          {"signature",
+           Sign("cross.managed.ready.v1:" + ProofTranscript(challenge))}};
+}
+
+void Session::ConfirmReady(const Json& challenge, const Json& ready,
+                           const Json& ticket, int64_t now) const {
+  // Recheck both signed platform bindings before trusting the agent's ack.
+  Prove(challenge, ticket, now);
+  Require(Text(ready, "type") == "managed_session_ready" &&
+              Positive(ready, "version") == 1 &&
+              Text(ready, "nonce") == Text(challenge, "nonce"),
+          "SESSION_READY_REJECTED");
+  VerifyPeer(Text(challenge, "agent_peer_key"), Text(ready, "signature"),
+             "cross.managed.ready.v1:" + ProofTranscript(challenge));
+}
+
 }  // namespace crossdesk::managed

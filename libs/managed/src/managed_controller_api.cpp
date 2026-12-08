@@ -51,6 +51,14 @@ void ControllerAPI::EraseToken() {
 Json ControllerAPI::Request(const char* method, const std::string& path,
                             const Json& body) {
   httplib::SSLClient client(host_, port_);
+#ifdef SO_NOSIGPIPE
+  // OpenSSL can write a TLS alert after the peer has closed the socket. On
+  // macOS that otherwise delivers SIGPIPE and terminates the whole process.
+  client.set_socket_options([](socket_t socket) {
+    int enabled = 1;
+    setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled));
+  });
+#endif
   Require(client.is_valid(), "TLS_UNAVAILABLE");
   SSL_CTX_set_min_proto_version(client.ssl_context(), TLS1_2_VERSION);
   client.enable_server_certificate_verification(true);
@@ -174,6 +182,11 @@ PreparedConnection ControllerAPI::Prepare(const std::string& device_id) {
   auto target = session->ValidateTicket(ticket, Now());
   Require(target.at("device_id") == device_id, "SESSION_TARGET_MISMATCH");
   return {std::move(session), std::move(ticket), std::move(target)};
+}
+Json ControllerAPI::Grant(const std::string& peer_key) {
+  std::lock_guard lock(mutex_);
+  Require(!token_.empty(), "LOGIN_REQUIRED");
+  return Request("POST", "/api/controller/grant", {{"peer_key", peer_key}});
 }
 void ControllerAPI::Logout() {
   std::lock_guard lock(mutex_);
