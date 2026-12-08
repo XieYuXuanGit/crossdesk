@@ -2,7 +2,7 @@ name: Managed Windows native preview
 on:
   push:
     branches: [feature/managed-platform]
-    paths: ['apps/desktop/**', 'libs/managed/**', 'xmake.lua', '.github/workflows/managed-native.yml']
+    paths: ['apps/desktop/**', 'libs/managed/**', 'xmake.lua', '.github/scripts/managed-native-config.lua', '.github/workflows/managed-native.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,7 +34,9 @@ jobs:
         shell: pwsh
         run: |
           foreach ($role in @('controller','agent')) {
-            xmake f -p windows -a x64 -m release --USE_CUDA=false --CROSSDESK_PORTABLE=true --CROSS_MANAGED_ROLE=$role -vyD
+            xmake lua .github/scripts/managed-native-config.lua $role "$env:RUNNER_TEMP/managed-config.lua"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            xmake f --import="$env:RUNNER_TEMP/managed-config.lua" -vyD
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             xmake b -vy crossdesk
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
