@@ -43,11 +43,9 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             $out = Join-Path "$env:RUNNER_TEMP/managed-native" $role
             New-Item -ItemType Directory -Force $out | Out-Null
-            $info = & ./build/windows/x64/release/cross.exe --managed-build-info
-            if ($LASTEXITCODE -ne 0) { throw 'Native binary cannot start' }
-            $build = $info | ConvertFrom-Json
-            $expected = if ($role -eq 'controller') { 1 } else { 2 }
-            if (!$build.managed -or $build.role -ne $expected) { throw 'Compiled role does not match package' }
+            $probe = Start-Process -FilePath (Resolve-Path './build/windows/x64/release/cross.exe') -ArgumentList '--managed-build-role' -Wait -PassThru
+            $expected = if ($role -eq 'controller') { 11 } else { 12 }
+            if ($probe.ExitCode -ne $expected) { throw "Compiled role check failed: exit=$($probe.ExitCode), expected=$expected" }
             $runtime = @('cross.exe','cross_service.exe','cross_session_helper.exe','cross_privacy_cursor_helper.exe','cross_privacy_window.dll','wgc_plugin.dll','slint_cpp.dll')
             foreach ($file in $runtime) { Copy-Item -LiteralPath (Join-Path 'build/windows/x64/release' $file) -Destination $out -ErrorAction Stop }
             Copy-Item LICENSE (Join-Path $out 'LICENSE.txt')

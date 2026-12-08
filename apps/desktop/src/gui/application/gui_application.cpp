@@ -1358,11 +1358,11 @@ int GuiApplication::Run(bool login_launch) {
 #endif
 #ifdef _WIN32
   // Older credential caches and trust stores are available after settings initialization.
-  MigrateServiceAutostart(true);
+  if constexpr (!managed::IsManaged()) MigrateServiceAutostart(true);
   // Upgrade an already-enabled standalone host before the GUI opens its peer.
   // Until an identity is attached the GUI can still run on its own identity,
   // e.g. before its first connection has obtained a device ID.
-  if (SupportsServiceAutostart() && IsUnattendedEnabled() && !shared_identity_) {
+  if (!managed::IsManaged() && SupportsServiceAutostart() && IsUnattendedEnabled() && !shared_identity_) {
     if (!PrepareSharedGuiIdentity(false))
       LOG_WARN("Could not upgrade the unattended host; boot startup stays off");
     else if (config_center_->SetAutostart(true) != 0)
@@ -5280,6 +5280,7 @@ bool GuiApplication::SaveSettingsFromUi(bool gallery_window) {
 }
 
 bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
+  if constexpr (managed::IsManaged()) return false;
 #ifdef _WIN32
   // A later setter can fail after earlier values were persisted. Reconcile
   // with the host on the next status even when no config request was sent.

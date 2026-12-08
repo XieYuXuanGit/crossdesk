@@ -92,6 +92,7 @@ bool InstallServiceWithElevation() {
 } // namespace
 
 void GuiApplication::CheckPortableWindowsService() {
+  if constexpr (managed::IsManaged()) return;
   if (portable_service_prompt_checked_) {
     return;
   }
@@ -127,6 +128,7 @@ void GuiApplication::CheckPortableWindowsService() {
 }
 
 void GuiApplication::StartPortableWindowsServiceInstall() {
+  if constexpr (managed::IsManaged()) return;
   portable_service_do_not_remind_ = false;
   PortableServiceInstallState expected = PortableServiceInstallState::idle;
   if (!portable_service_install_state_.compare_exchange_strong(

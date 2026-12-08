@@ -344,6 +344,10 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
 }
 
 int main(int argc, char* argv[]) {
+  // A GUI-subsystem executable has no reliable stdout in every launcher.
+  // Packaging waits for this process and verifies the dedicated 10/11/12 code.
+  if (argc == 2 && std::strcmp(argv[1], "--managed-build-role") == 0)
+    return 10 + static_cast<int>(crossdesk::managed::kBuildRole);
   // Packaging verifies the compiled role without opening a GUI, touching TPM,
   // connecting to a server or starting any service.
   if (argc == 2 && std::strcmp(argv[1], "--managed-build-info") == 0) {

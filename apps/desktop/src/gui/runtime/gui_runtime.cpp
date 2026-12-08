@@ -154,6 +154,7 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta) {
 bool GuiRuntime::PrepareSharedGuiIdentity(bool import_existing,
                                          std::string* error_out) {
   if (error_out) error_out->clear();
+  if constexpr (managed::IsManaged()) return false;
 #ifdef _WIN32
   if (!SupportsServiceAutostart() || shared_identity_) return true;
   if (!import_existing && settings_.Save() != 0) {
