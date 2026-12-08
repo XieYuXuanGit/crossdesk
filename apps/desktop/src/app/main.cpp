@@ -1,3 +1,4 @@
+#include "common/managed_role.h"
 #ifdef _WIN32
 #ifdef CROSSDESK_DEBUG
 #pragma comment(linker, "/subsystem:\"console\"")
@@ -120,6 +121,7 @@ bool IsServiceCliCommand(const char* arg) {
 }
 
 void TryStartManagedWindowsService() {
+  if constexpr (crossdesk::managed::IsManaged()) return;
   std::filesystem::path service_path = GetSiblingServiceExecutablePath();
   if (service_path.empty() || !std::filesystem::exists(service_path)) {
     return;
@@ -138,6 +140,7 @@ void TryStartManagedWindowsService() {
 }
 
 int HandleServiceCliCommand(const std::string& command) {
+  if constexpr (crossdesk::managed::IsManaged()) return 1;
   EnsureConsoleForCli();
 
   if (command == "--service-help") {
@@ -250,7 +253,7 @@ static int ExitForExistingInstance(
   if (interactive_launch &&
       result == crossdesk::platform::InstanceResult::kAlreadyRunning) {
     std::string error;
-    if (!crossdesk::platform::RequestInstanceActivation(error)) {
+    if (!crossdesk::platform::RequestInstanceActivation(error, crossdesk::managed::ApplicationName())) {
       std::cerr << error << '\n';
 #ifdef _WIN32
       MessageBoxW(nullptr,
@@ -266,7 +269,7 @@ static int ExitForExistingInstance(
 
 static int RunApplication(int argc, char* argv[], bool login_launch) {
   // The instance guards are held before any configuration or logger is opened.
-  auto path_manager = std::make_unique<crossdesk::PathManager>("cross");
+  auto path_manager = std::make_unique<crossdesk::PathManager>(crossdesk::managed::ApplicationName());
   crossdesk::InitLogger(path_manager->GetLogPath().string());
 
 #ifdef _WIN32
@@ -289,6 +292,12 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
   TryStartManagedWindowsService();
 #endif
 
+  // Managed services have a separate lifecycle. Never launch the legacy
+  // per-user watchdog or migrate its startup settings from this preview.
+  if constexpr (crossdesk::managed::IsManaged()) {
+    crossdesk::Render render;
+    return render.Run(login_launch);
+  }
   bool enable_daemon = false;
   if (path_manager) {
     std::string cache_path = path_manager->GetCachePath().string();
@@ -337,12 +346,12 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
 int main(int argc, char* argv[]) {
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   if (argc == 2 && std::strcmp(argv[1], "--autostart-migrate") == 0) {
-    crossdesk::PathManager paths("cross");
+    crossdesk::PathManager paths(crossdesk::managed::ApplicationName());
     const auto config = paths.GetCachePath() / "config.ini";
     std::error_code error;
     if (!std::filesystem::exists(config, error))
       return !error && crossdesk::platform::MigrateLegacyAutostart("cross") ? 0 : 1;
-    crossdesk::platform::SingleInstanceGuard client;
+    crossdesk::platform::SingleInstanceGuard client(crossdesk::managed::ApplicationName());
     std::string reason;
     const auto acquired = client.TryAcquire(crossdesk::platform::InstanceRole::kClient, reason);
     if (acquired == crossdesk::platform::InstanceResult::kAlreadyRunning)
@@ -361,6 +370,7 @@ int main(int argc, char* argv[]) {
 #ifdef _WIN32
   if (argc >= 2 &&
       std::strcmp(argv[1], crossdesk::platform::kWindowsDaemonArgument) == 0) {
+    if constexpr (crossdesk::managed::IsManaged()) return 1;
     return crossdesk::platform::RunWindowsRuntimeDaemon();
   }
   // Apply in every GUI process, including legacy --child launches. The watcher
@@ -384,7 +394,7 @@ int main(int argc, char* argv[]) {
   }
   auto& console = crossdesk::HeadlessConsole::Instance();
   if (argc == 2 && std::strcmp(argv[1], "--headless-help") == 0) {
-    crossdesk::PathManager paths("cross");
+    crossdesk::PathManager paths(crossdesk::managed::ApplicationName());
     CSimpleIniA config;
     config.SetUnicode(true);
     config.LoadFile((paths.GetCachePath() / "config.ini").string().c_str());
@@ -397,6 +407,7 @@ int main(int argc, char* argv[]) {
 #endif
 #ifdef _WIN32
   if (argc > 1 && std::strcmp(argv[1], "--unattended-host") == 0) {
+    if constexpr (crossdesk::managed::IsManaged()) return 1; // Dedicated agent service entry is not installed yet.
     // Internal service entry point: never elevate an ordinary invocation into
     // a SYSTEM host, and never open the GUI or the per-user daemon here.
     if (argc != 4 || !crossdesk::IsLocalSystemProcess() ||
@@ -432,7 +443,8 @@ int main(int argc, char* argv[]) {
   // Installer maintenance must not start the GUI or the process supervisor.
   if (argc == 2 && (std::strcmp(argv[1], "--autostart-migrate") == 0 ||
                     std::strcmp(argv[1], "--autostart-uninstall") == 0)) {
-    crossdesk::PathManager paths("cross");
+    if constexpr (crossdesk::managed::IsManaged()) return 1;
+    crossdesk::PathManager paths(crossdesk::managed::ApplicationName());
     crossdesk::InitLogger(paths.GetLogPath().string(),
                           "cross-autostart-cli");
     const bool success =
@@ -447,14 +459,14 @@ int main(int argc, char* argv[]) {
   }
   if (argc > 1 && IsServiceCliCommand(argv[1])) {
     EnsureConsoleForCli();
-    crossdesk::platform::SingleInstanceGuard cli_instance;
+    crossdesk::platform::SingleInstanceGuard cli_instance(crossdesk::managed::ApplicationName());
     // Unattended changes acquire this lease in the shared GUI/CLI entry point.
     const bool unattended_change = std::strcmp(argv[1], "--unattended-enable") == 0 ||
         std::strcmp(argv[1], "--unattended-disable") == 0;
     if (!unattended_change &&
         AcquireInstance(cli_instance, crossdesk::platform::InstanceRole::kServiceCli) !=
             crossdesk::platform::InstanceResult::kAcquired) return 1;
-    crossdesk::PathManager paths("cross");
+    crossdesk::PathManager paths(crossdesk::managed::ApplicationName());
     crossdesk::InitLogger(paths.GetLogPath().string(), "cross-service-cli");
     return HandleServiceCliCommand(argv[1]);
   }
@@ -473,8 +485,8 @@ int main(int argc, char* argv[]) {
   }
 #endif
   using crossdesk::platform::InstanceRole;
-  crossdesk::platform::SingleInstanceGuard launcher_instance;
-  crossdesk::platform::SingleInstanceGuard client_instance;
+  crossdesk::platform::SingleInstanceGuard launcher_instance(crossdesk::managed::ApplicationName());
+  crossdesk::platform::SingleInstanceGuard client_instance(crossdesk::managed::ApplicationName());
   const bool login_launch = HasArgument(argc, argv, "--autostart");
   const bool child = HasArgument(argc, argv, "--child");
   if (!child) {
@@ -489,7 +501,7 @@ int main(int argc, char* argv[]) {
 #ifdef __linux__
   const int exit_code = crossdesk::RunWithLinuxDisplay(
       argc, argv, [&] { return RunApplication(argc, argv, login_launch); }, [&] {
-        crossdesk::PathManager paths("cross");
+        crossdesk::PathManager paths(crossdesk::managed::ApplicationName());
         if (console.Enable(paths.GetLogPath(), paths.GetCachePath() / "config.ini")) return true;
         std::cerr << "无法初始化日志或控制台，启动失败。\n";
         return false;

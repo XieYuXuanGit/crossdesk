@@ -5,6 +5,7 @@
 namespace crossdesk {
 void GuiRuntime::HandleAutomation(const std::string& remote_id,
                                   const nlohmann::json& request) {
+  if constexpr (!managed::ExternalAutomationAllowed()) return;
   using nlohmann::json;
   if (request.value("version", json{}) != 1 || !request.contains("id") ||
       !request["id"].is_number_unsigned() || request["id"].get<uint64_t>() == 0)

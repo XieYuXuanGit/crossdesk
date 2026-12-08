@@ -1,3 +1,4 @@
+import { ManagedPanel, ManagedDevice } from "managed_panel.slint";
 import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { TrustedDevicesDialog, TrustedDeviceEntry, TrustStrings } from "trusted_devices.slint";
 import { ControllerEntry, ServerPanel, ServerStrings } from "server_window.slint";
@@ -367,8 +368,19 @@ component PasswordInput inherits FlatSurface {
 }
 
 export component MainWindow inherits Window {
+    in property <int> managed-role: 0;
+    in property <bool> managed-configured: false;
+    in property <bool> managed-busy: false;
+    in property <bool> managed-authenticated: false;
+    in property <string> managed-account;
+    in property <string> managed-error;
+    in property <[ManagedDevice]> managed-devices;
+    callback managed-login(string, string);
+    callback managed-refresh();
+    callback managed-logout();
+    callback managed-exit();
     title: root.window-title;
-    out property <string> window-title: root.gallery-mode ? "cross " + GalleryStrings.texts[54] : "cross";
+    out property <string> window-title: root.managed-role == 1 ? "cross 主控端" : root.managed-role == 2 ? "cross 被控端" : root.gallery-mode ? "cross " + GalleryStrings.texts[54] : "cross";
     icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
     preferred-width: root.minimum-window-width;
     preferred-height: root.minimum-window-height;
@@ -1106,6 +1118,9 @@ export component MainWindow inherits Window {
         remote-id-editor.focus();
     }
 
+    legacy-content := Rectangle {
+        visible: root.managed-role == 0;
+        width: root.width; height: root.height;
     window-surface := Rectangle {
         width: root.width;
         height: root.height;
@@ -4157,6 +4172,19 @@ export component MainWindow inherits Window {
                 }
             }
         }
+    }
+
+    }
+    if root.managed-role != 0: ManagedPanel {
+        width: root.width; height: root.height;
+        role: root.managed-role; busy: root.managed-busy;
+        configured: root.managed-configured; authenticated: root.managed-authenticated;
+        account: root.managed-account; error: root.managed-error;
+        devices: root.managed-devices;
+        login(username, password) => { root.managed-login(username, password); }
+        refresh => { root.managed-refresh(); }
+        logout => { root.managed-logout(); }
+        close => { root.managed-exit(); }
     }
 
 }

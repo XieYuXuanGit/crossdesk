@@ -620,6 +620,9 @@ std::shared_ptr<GuiRuntime::RemoteSession> GuiRuntime::FindRemoteSession(
 int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
                           bool remember_password, bool bypass_presence_check,
                           bool background) {
+  // This entry point accepts legacy IDs/passwords, including gallery and retry
+  // requests. Managed controllers use a separate, ticket-bearing entry point.
+  if constexpr (!managed::LegacyConnectionsAllowed()) return -1;
   // Do not recreate a failed peer or send another probe during a server cooldown.
   if (const auto current = FindRemoteSession(remote_id);
       current && current->connection_auth_.Get().retry_after > 0) {

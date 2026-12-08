@@ -43,6 +43,7 @@ type signalPeer struct {
 type signalRoute struct {
 	agent, controller *signalPeer
 	device            string
+	generation        string
 }
 type signalHub struct {
 	sync.Mutex
@@ -151,7 +152,7 @@ func (h *signalHub) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
-	p.send(map[string]any{"type": "login", "user_id": claims.SignalID, "status": "success", "device_key_version": 1, "heartbeat_seconds": 30, "managed_protocol_version": 1})
+	p.send(map[string]any{"type": "login", "user_id": claims.SignalID, "status": "success", "device_key_version": 1, "heartbeat_seconds": 30, "managed_protocol_version": 1, "ice_config_version": 1})
 	// Bound application frames independently of TCP/WebSocket pings.
 	window := time.Now()
 	count := 0
@@ -271,8 +272,9 @@ func (h *signalHub) join(ctx context.Context, p *signalPeer, m signalMessage) er
 	if e = tx.Commit(dbCtx); e != nil {
 		return e
 	}
-	h.routes[p.claims.SignalID] = &signalRoute{host, p, ticket.DeviceID}
-	host.send(map[string]any{"type": "user_join_transmission", "transmission_id": ticket.SignalID, "user_id": p.claims.SignalID, "status": "success", "managed_ticket": m.Ticket, "managed_peer_key": p.claims.PeerKey})
+	generation := digest(randomToken())[:32]
+	h.routes[p.claims.SignalID] = &signalRoute{host, p, ticket.DeviceID, generation}
+	host.send(map[string]any{"type": "user_join_transmission", "transmission_id": ticket.SignalID, "user_id": p.claims.SignalID, "status": "success", "managed_ticket": m.Ticket, "managed_peer_key": p.claims.PeerKey, "route_generation": generation, "ice": h.server.cfg.ICE.issue(generation, host.claims.SignalID, time.Now())})
 	return nil
 }
 func (h *signalHub) relay(p *signalPeer, m signalMessage) bool {
@@ -309,6 +311,10 @@ func (h *signalHub) relay(p *signalPeer, m signalMessage) bool {
 	case "new_candidate_mid":
 		out["candidate"] = m.Candidate
 		out["mid"] = m.MID
+	}
+	if m.Type == "offer" {
+		out["ice"] = h.server.cfg.ICE.issue(route.generation, destination.claims.SignalID, time.Now())
+		out["route_generation"] = route.generation
 	}
 	if m.IceUfrag != "" {
 		out["ice_ufrag"] = m.IceUfrag

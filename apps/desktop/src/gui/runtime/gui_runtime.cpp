@@ -235,6 +235,9 @@ bool GuiRuntime::PublishSharedIdentity(bool include_config) {
 }
 
 int GuiRuntime::CreateConnectionPeer() {
+  // Managed bootstrap must supply platform credentials through its dedicated
+  // path. Never fall through to public/self-hosted legacy password registration.
+  if constexpr (managed::IsManaged()) return -1;
   // Tick retries after the old peer's leave notification and socket shutdown.
   if (connection_peer_cleanup_.valid()) return 0;
   {

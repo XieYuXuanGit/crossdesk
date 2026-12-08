@@ -16,6 +16,7 @@
 #include <string>
 
 #include "desktop_automation.h"
+#include "managed_role.h"
 #include "features/clipboard/clipboard_controller.h"
 #include "features/devices/session_device_manager.h"
 #include "features/file_transfer/file_transfer_manager.h"

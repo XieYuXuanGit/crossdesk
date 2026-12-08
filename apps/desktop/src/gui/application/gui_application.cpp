@@ -1,5 +1,7 @@
 #include "application/gui_application.h"
 #include "application/login_launch_policy.h"
+#include "managed_controller_api.h"
+#include <array>
 
 #include <SDL3/SDL.h>
 #include <openssl/rand.h>
@@ -67,6 +69,7 @@
 #include <windows.h>
 
 #include "platform/windows/gui/folder_dialog.h"
+#include "platform/windows/executable_path.h"
 #include "platform/windows/gui/slint_backend.h"
 #include "platform/windows/gui/session_end_observer.h"
 #include "platform/windows/gui/tray/win_tray.h"
@@ -1250,6 +1253,10 @@ struct GuiApplication::SlintUi {
   std::chrono::steady_clock::time_point last_x11_activation_poll{};
 #endif
 
+  std::shared_ptr<managed::ControllerAPI> managed_api;
+  struct ManagedResult { std::string operation, error; nlohmann::json user, devices; };
+  std::future<ManagedResult> managed_task;
+
   ~SlintUi() {
 #if (defined(__linux__) && !defined(__OHOS__)) && !defined(__APPLE__)
     if (x11_focus_display) {
@@ -1267,11 +1274,11 @@ int GuiApplication::Run(bool login_launch) {
   // Publish the GUI endpoint before configuration/media initialization, so a
   // second launch can queue activation even while this window is starting.
   auto activation_receiver =
-      std::make_unique<platform::InstanceActivationReceiver>();
+      std::make_unique<platform::InstanceActivationReceiver>(managed::ApplicationName());
   std::string activation_error;
   activation_receiver->Start(activation_error);
 #endif
-  path_manager_ = std::make_unique<PathManager>("cross");
+  path_manager_ = std::make_unique<PathManager>(managed::ApplicationName());
   if (!path_manager_) {
     return -1;
   }
@@ -1286,7 +1293,7 @@ int GuiApplication::Run(bool login_launch) {
                                      "announcement_reads");
   config_center_ = std::make_unique<ConfigCenter>(cache_path_ + "/config.ini");
 #ifdef _WIN32
-  if (SupportsServiceAutostart() && SharedHostIdentity::Configured()) {
+  if (!managed::IsManaged() && SupportsServiceAutostart() && SharedHostIdentity::Configured()) {
     // User-session features attach after unlock; the persistent host keeps
     // its transport, capture and input across this transition.
     if (IsUnattendedEnabled() && !IsCurrentSessionUserDesktopActive()) {
@@ -1323,7 +1330,7 @@ int GuiApplication::Run(bool login_launch) {
     }
   }
 #endif
-  InitializeTrustedDevices(path_manager_->GetConfigPath() / "trusted-devices");
+  if constexpr (!managed::IsManaged()) InitializeTrustedDevices(path_manager_->GetConfigPath() / "trusted-devices");
 #ifdef __APPLE__
   StartMacPermissionMigration(false);
 #endif
@@ -1499,6 +1506,94 @@ void GuiApplication::InitializeModules() {
   modules_inited_ = true;
 }
 
+void GuiApplication::InitializeManagedUi() {
+  if constexpr (!managed::IsManaged()) return;
+  for (const auto& window : {ui_->main, ui_->wall})
+    window->set_managed_role(static_cast<int>(managed::kBuildRole));
+  ui_->main->on_managed_exit([this] { exit_ = true; });
+  if constexpr (managed::kBuildRole != managed::BuildRole::Controller) return;
+#ifdef _WIN32
+  try {
+    const auto path = platform::SiblingExecutablePath(L"cross-platform.json");
+    std::ifstream input(path, std::ios::binary);
+    if (!input) throw std::runtime_error("DEPLOYMENT_CONFIG_MISSING");
+    std::array<char, 128 * 1024 + 1> buffer{};
+    input.read(buffer.data(), buffer.size());
+    const auto size = input.gcount();
+    if (size <= 0 || size > 128 * 1024) throw std::runtime_error("INVALID_DEPLOYMENT");
+    const auto config = nlohmann::json::parse(buffer.data(), buffer.data() + size);
+    if (config.at("version") != 1) throw std::runtime_error("INVALID_DEPLOYMENT");
+    ui_->managed_api = std::make_shared<managed::ControllerAPI>(managed::Deployment{
+        config.at("platform_origin"), config.at("platform_key"),
+        config.value("tls_ca_pem", std::string())});
+    ui_->main->set_managed_configured(true);
+  } catch (...) {
+    ui_->main->set_managed_error("无法读取有效的平台配置，请使用管理端提供的主控包。");
+  }
+#endif
+  ui_->main->on_managed_login([this](slint::SharedString username, slint::SharedString password) {
+    StartManagedAction("login", std::string(username), std::string(password));
+  });
+  ui_->main->on_managed_refresh([this] { StartManagedAction("refresh"); });
+  ui_->main->on_managed_logout([this] { StartManagedAction("logout"); });
+}
+
+void GuiApplication::StartManagedAction(const std::string& operation,
+                                       std::string username, std::string password) {
+  if constexpr (managed::kBuildRole != managed::BuildRole::Controller) return;
+  if (!ui_ || !ui_->managed_api || ui_->managed_task.valid()) return;
+  ui_->main->set_managed_busy(true);
+  ui_->main->set_managed_error("");
+  const auto api = ui_->managed_api;
+  ui_->managed_task = std::async(std::launch::async,
+      [api, operation, username = std::move(username), password = std::move(password)]() mutable {
+    SlintUi::ManagedResult result;
+    result.operation = operation;
+    try {
+      if (operation == "login") result.user = api->Login(username, password);
+      if (operation == "logout") api->Logout();
+      else result.devices = api->Devices();
+    } catch (const std::exception& e) {
+      const std::string code = e.what();
+      if (code == "UNAUTHORIZED" || code == "INVALID_CREDENTIALS")
+        result.error = "账号或密码不正确，或登录已过期。";
+      else if (code == "RATE_LIMITED") result.error = "请求较频繁，请稍后再试。";
+      else result.error = "无法完成请求，请检查平台配置、证书和网络后重试。";
+    }
+    OPENSSL_cleanse(password.data(), password.size());
+    return result;
+  });
+}
+
+void GuiApplication::PollManagedUi() {
+  if (!ui_ || !ui_->managed_task.valid() ||
+      ui_->managed_task.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+  auto result = ui_->managed_task.get();
+  ui_->main->set_managed_busy(false);
+  ui_->main->set_managed_error(UiText(result.error));
+  if (result.user.is_object()) {
+    ui_->main->set_managed_authenticated(true);
+    ui_->main->set_managed_account(UiText(result.user.at("username").get<std::string>()));
+  }
+  if (result.operation == "logout") {
+    ui_->main->set_managed_authenticated(false);
+    ui_->main->set_managed_account("");
+    result.devices = nlohmann::json::array();
+  }
+  if (result.devices.is_array()) {
+    std::vector<ui::ManagedDevice> rows;
+    for (const auto& device : result.devices) {
+      ui::ManagedDevice row;
+      row.id = UiText(device.at("id").get<std::string>());
+      row.name = UiText(device.at("name").get<std::string>());
+      row.status = UiText(device.at("status").get<std::string>());
+      row.online = device.at("online").get<bool>();
+      rows.push_back(std::move(row));
+    }
+    ui_->main->set_managed_devices(std::make_shared<slint::VectorModel<ui::ManagedDevice>>(rows));
+  }
+}
+
 void GuiApplication::InitializeUi() {
 #if defined(__APPLE__)
   // Slint's renderer must be selected before the first component creates the
@@ -1534,6 +1629,7 @@ void GuiApplication::InitializeUi() {
   slint::set_xdg_app_id("crossdesk");
 #endif
   ui_ = std::make_unique<SlintUi>();
+  InitializeManagedUi();
   for (const auto& window : {ui_->main, ui_->wall})
     window->set_ip_direct_enabled(config_center_->IsIpDirectEnabled());
   ui_->main->set_lan_mode(config_center_->GetConnectionMode() ==
@@ -2752,6 +2848,7 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
 }
 
 void GuiApplication::Tick() {
+  PollManagedUi();
 #if _WIN32
   if (ui_) {
     ui_->session_end.Start();  // Retry a transient native-window creation failure.

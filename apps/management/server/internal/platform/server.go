@@ -35,6 +35,7 @@ type Config struct {
 	Origin     string
 	SigningKey ed25519.PrivateKey
 	EKRoots    *x509.CertPool
+	ICE        ICEConfig
 }
 type Server struct {
 	DB      *pgxpool.Pool
@@ -84,6 +85,9 @@ func (s *Server) route(pattern string, fn endpoint) {
 	})
 }
 func New(db *pgxpool.Pool, cfg Config) (*Server, error) {
+	if err := cfg.ICE.validate(); err != nil {
+		return nil, err
+	}
 	u, err := url.Parse(cfg.Origin)
 	if err != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 		return nil, errors.New("origin must be scheme://host[:port]")

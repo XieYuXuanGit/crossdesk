@@ -21,6 +21,7 @@ void GuiRuntime::RegisterStreams(MiniRtcPeerPtr* peer, size_t displays) {
   MiniRtcAddDataStream(peer, kClipboardFilesStream, true);
 }
 void GuiRuntime::InitializeLan() {
+  if constexpr (!managed::LegacyConnectionsAllowed()) return;
   if (unattended_host_ || stopping_ || lan_ ||
       !config_center_->IsIpDirectEnabled()) return;
 #if defined(__linux__) && !defined(__OHOS__)

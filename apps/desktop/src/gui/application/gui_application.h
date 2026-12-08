@@ -56,6 +56,9 @@ private:
   bool InitializeSDL();
   void InitializeModules();
   void InitializeUi();
+  void InitializeManagedUi();
+  void StartManagedAction(const std::string& operation, std::string username = {}, std::string password = {});
+  void PollManagedUi();
   void InitializeSystemTray();
   void PresentInitialMainWindow();
   void ShowMainWindow(const std::string& activation_token = {});

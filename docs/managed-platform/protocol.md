@@ -56,3 +56,15 @@ HTTP 仅用于回环开发；分发客户端必须使用验证证书的 HTTPS/WS
 WebSocket 正向路由及伪造、重放、越权、角色反转、并发消费、数据库中断测试已实现。
 这些是协议测试；Windows C++ 客户端、TPM 正向激活、端到端媒体、UAC、TURN 和下载安装链路仍需完成。
 客户端下载保持关闭，`native_clients_ready=false`；不会把旧通用客户端作为管理版分发。
+
+## 私有 ICE 配置
+
+服务端环境变量：`CROSS_STUN_URLS` 和 `CROSS_TURN_URLS` 为以空白分隔的 URI；`CROSS_TURN_SECRET_FILE` 指向 Coturn REST 共享密钥文件（至少 32 字节），`CROSS_TURN_TTL_SECONDS` 默认 3600，范围 60–86400。密钥不进入分发包。现有 MiniRTC 支持 `stun:host:port`、`turn:host:port?transport=udp|tcp`；当前不支持 `turns:`，配置会明确拒绝而不会降级。
+
+未配置时 `servers` 为空，只保留主机候选，不能承诺跨 NAT 通信。双方获得不同临时凭据。仅授权后的 join/offer 下发 ICE；客户端自行提交的 ICE 配置不会被转发。已建立授权路由可在数据库暂时不可用时重新协商，TURN 凭据到期及网络故障依然会影响连接。
+
+## 原生预览部署配置
+
+固定角色构建参数：`--CROSS_MANAGED_ROLE=controller` / `agent`，目前仅 Windows x64。原生主控从可执行文件旁 `cross-platform.json` 读取 `version: 1`、`platform_origin`（HTTPS）、`platform_key`（平台 Ed25519 公钥 base64url）及可选 `tls_ca_pem`（部署者信任的 CA PEM）。配置不包含密码或账户 token；无配置/不可信证书时拒绝登录。该文件是部署信任锚，应由最终签名安装包保护。当前预览不是完成的安装/升级方案。
+
+账号客户端已支持登录、设备列表、获取并校验连接许可；实际原生 UI 当前只开放登录和设备列表。C++ `Session` 的持钥证明接口必须由传输层按连接实例调用，所有媒体、输入和文件处理必须等 `Admitted(connection)` 成功后再开放。该接线工作仍未完成；不得移除当前旧入口拒绝条件来临时恢复远控。

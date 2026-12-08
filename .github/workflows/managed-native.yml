@@ -1,0 +1,51 @@
+name: Managed Windows native preview
+on:
+  push:
+    branches: [feature/managed-platform]
+    paths: ['apps/desktop/**', 'libs/managed/**', 'xmake.lua', '.github/workflows/managed-native.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: managed-windows-native
+  cancel-in-progress: false
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    env:
+      XMAKE_GLOBALDIR: D:\xmake_global
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/cache@v5
+        with:
+          path: D:\xmake_global\.xmake\packages
+          key: managed-windows-deps-${{ github.run_id }}
+          restore-keys: |
+            managed-windows-deps-
+            Windows-xmake-deps-intel-
+      - uses: ./.github/actions/ensure-xmake
+        with:
+          minimum-version: '3.1.1'
+      - name: Compile both fixed roles
+        shell: pwsh
+        run: |
+          foreach ($role in @('controller','agent')) {
+            xmake f -p windows -a x64 -m release --USE_CUDA=false --CROSSDESK_PORTABLE=true --CROSS_MANAGED_ROLE=$role -vy
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            xmake b -vy crossdesk
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $out = Join-Path "$env:RUNNER_TEMP/managed-native" $role
+            New-Item -ItemType Directory -Force $out | Out-Null
+            Get-ChildItem build/windows/x64/release -File | Where-Object Extension -in '.exe','.dll' | Copy-Item -Destination $out
+            [IO.File]::WriteAllText((Join-Path $out 'PREVIEW-ONLY.txt'), "Native managed role preview. Remote sessions and agent service enrollment are not yet wired. Not a production controller or agent installer.`nRevision: $env:GITHUB_SHA`nRole: $role`n")
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: managed-native-preview-${{ github.sha }}
+          path: ${{ runner.temp }}/managed-native
+          if-no-files-found: error
+          retention-days: 14

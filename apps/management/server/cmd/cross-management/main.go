@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -83,7 +84,22 @@ func run() error {
 	if origin == "" {
 		origin = "http://127.0.0.1:8080"
 	}
-	app, e := platform.New(db, platform.Config{Origin: origin, SigningKey: ed25519.NewKeyFromSeed(seed), EKRoots: roots})
+	ice := platform.ICEConfig{STUNURLs: strings.Fields(os.Getenv("CROSS_STUN_URLS")), TURNURLs: strings.Fields(os.Getenv("CROSS_TURN_URLS"))}
+	if f := os.Getenv("CROSS_TURN_SECRET_FILE"); f != "" {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return errors.New("cannot read private TURN secret")
+		}
+		ice.TURNSecret = strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
+	}
+	if value := os.Getenv("CROSS_TURN_TTL_SECONDS"); value != "" {
+		n, err := strconv.ParseInt(value, 10, 32)
+		if err != nil || n < 60 || n > 86400 {
+			return errors.New("TURN TTL must be 60 to 86400 seconds")
+		}
+		ice.CredentialTTL = time.Duration(n) * time.Second
+	}
+	app, e := platform.New(db, platform.Config{Origin: origin, SigningKey: ed25519.NewKeyFromSeed(seed), EKRoots: roots, ICE: ice})
 	if e != nil {
 		return e
 	}
