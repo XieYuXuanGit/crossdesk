@@ -29,7 +29,7 @@ export component ManagedPanel inherits Rectangle {
             spacing: 12px;
             Text { text: "登录管理平台账号"; font-size: 18px; }
             username := LineEdit { placeholder-text: "用户名"; enabled: root.configured && !root.busy; }
-            password := LineEdit { placeholder-text: "密码"; input-type: password; enabled: root.configured && !root.busy; }
+            password := LineEdit { placeholder-text: "密码"; input-type: InputType.password; enabled: root.configured && !root.busy; }
             Button {
                 text: root.busy ? "正在登录…" : "登录";
                 enabled: root.configured && !root.busy && username.text != "" && password.text != "";

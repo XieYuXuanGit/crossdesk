@@ -1,7 +1,9 @@
 function setup_targets()
     local managed_role = get_config("CROSS_MANAGED_ROLE") or "standalone"
     local role_numbers = {standalone = 0, controller = 1, agent = 2}
-    assert(role_numbers[managed_role] ~= nil, "Invalid CROSS_MANAGED_ROLE")
+    if role_numbers[managed_role] == nil then
+        raise("Invalid CROSS_MANAGED_ROLE")
+    end
     local crossdesk_version = get_config("CROSSDESK_VERSION") or "0.0.0"
     local version_define = "CROSSDESK_VERSION=\"" .. crossdesk_version .. "\""
     local windows_resource_defines = {

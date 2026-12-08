@@ -20,7 +20,8 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
-      - uses: actions/cache@v5
+      - uses: actions/cache/restore@v5
+        id: native-deps
         with:
           path: D:\xmake_global\.xmake\packages
           key: managed-windows-deps-${{ github.run_id }}
@@ -45,6 +46,11 @@ jobs:
             Get-ChildItem build/windows/x64/release -File | Where-Object Extension -in '.exe','.dll' | Copy-Item -Destination $out
             [IO.File]::WriteAllText((Join-Path $out 'PREVIEW-ONLY.txt'), "Native managed role preview. Remote sessions and agent service enrollment are not yet wired. Not a production controller or agent installer.`nRevision: $env:GITHUB_SHA`nRole: $role`n")
           }
+      - uses: actions/cache/save@v5
+        if: always() && steps.native-deps.outputs.cache-hit != 'true'
+        with:
+          path: D:\xmake_global\.xmake\packages
+          key: managed-windows-deps-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         with:
           name: managed-native-preview-${{ github.sha }}
