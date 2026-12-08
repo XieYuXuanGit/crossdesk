@@ -81,6 +81,10 @@ Json ControllerAPI::Request(const char* method, const std::string& path,
     client.set_ca_cert_store(store.release());
   }
   httplib::Request req;
+  // cpp-httplib 0.26.0 initializes this in Get/Post, but not in send(Request).
+  // Its bounded-response API needs an explicit start time for max_timeout;
+  // subtracting the default time_point::min() overflows the clock duration.
+  req.start_time_ = std::chrono::steady_clock::now();
   req.method = method;
   req.path = path;
   req.headers.emplace("Content-Type", "application/json");

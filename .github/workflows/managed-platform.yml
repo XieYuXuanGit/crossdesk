@@ -55,6 +55,7 @@ jobs:
       CROSS_TEST_DATABASE_URL: postgres://cross_test:ci-only-database-password@127.0.0.1:5432/cross_test?sslmode=disable
       CROSS_DATABASE_URL: postgres://cross_test:ci-only-database-password@127.0.0.1:5432/cross_test?sslmode=disable
       CROSS_ORIGIN: http://127.0.0.1:8080
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
     steps:
       - uses: actions/checkout@v5
         with: {persist-credentials: false}
@@ -73,7 +74,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libssl-dev
           python3 apps/management/scripts/fetch_native_test_headers.py "$RUNNER_TEMP/native-headers"
-          cmake -S libs/managed -B "$RUNNER_TEMP/native-build" -DJSON_INCLUDE_DIR="$RUNNER_TEMP/native-headers" -DHTTPLIB_INCLUDE_DIR="$RUNNER_TEMP/native-headers"
+          cmake -S libs/managed -B "$RUNNER_TEMP/native-build" -DCROSS_MANAGED_SANITIZERS=ON -DJSON_INCLUDE_DIR="$RUNNER_TEMP/native-headers" -DHTTPLIB_INCLUDE_DIR="$RUNNER_TEMP/native-headers"
           cmake --build "$RUNNER_TEMP/native-build" --parallel 2
           echo "CROSS_NATIVE_PROTOCOL_TEST=$RUNNER_TEMP/native-build/managed_protocol_driver" >> "$GITHUB_ENV"
       - name: Backend, authorization and TPM simulator tests

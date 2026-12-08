@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(cross_managed_protocol LANGUAGES CXX)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto SSL)
+option(CROSS_MANAGED_SANITIZERS "Check native protocol with ASan/UBSan" OFF)
 if(NOT JSON_INCLUDE_DIR)
   find_path(JSON_INCLUDE_DIR nlohmann/json.hpp REQUIRED)
 endif()
@@ -22,4 +23,12 @@ target_include_directories(managed_protocol_driver PRIVATE
 
 if(WIN32)
   target_link_libraries(cross_managed_protocol PUBLIC crypt32 ws2_32)
+endif()
+
+if(CROSS_MANAGED_SANITIZERS)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    message(FATAL_ERROR "Native sanitizer checks require GCC or Clang")
+  endif()
+  target_compile_options(cross_managed_protocol PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
+  target_link_options(cross_managed_protocol PUBLIC -fsanitize=address,undefined)
 endif()

@@ -43,7 +43,17 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             $out = Join-Path "$env:RUNNER_TEMP/managed-native" $role
             New-Item -ItemType Directory -Force $out | Out-Null
-            Get-ChildItem build/windows/x64/release -File | Where-Object Extension -in '.exe','.dll' | Copy-Item -Destination $out
+            $info = & ./build/windows/x64/release/cross.exe --managed-build-info
+            if ($LASTEXITCODE -ne 0) { throw 'Native binary cannot start' }
+            $build = $info | ConvertFrom-Json
+            $expected = if ($role -eq 'controller') { 1 } else { 2 }
+            if (!$build.managed -or $build.role -ne $expected) { throw 'Compiled role does not match package' }
+            $runtime = @('cross.exe','cross_service.exe','cross_session_helper.exe','cross_privacy_cursor_helper.exe','cross_privacy_window.dll','wgc_plugin.dll','slint_cpp.dll')
+            foreach ($file in $runtime) { Copy-Item -LiteralPath (Join-Path 'build/windows/x64/release' $file) -Destination $out -ErrorAction Stop }
+            Copy-Item LICENSE (Join-Path $out 'LICENSE.txt')
+            Copy-Item docs/managed-platform (Join-Path $out 'docs') -Recurse
+            $manifest = [ordered]@{kind='native-role-preview'; role=$role; remote_clients_ready=$false; source_revision=$env:GITHUB_SHA; source_url="https://github.com/XieYuXuanGit/crossdesk/tree/$env:GITHUB_SHA"}
+            $manifest | ConvertTo-Json | Set-Content (Join-Path $out 'manifest.json') -Encoding utf8
             [IO.File]::WriteAllText((Join-Path $out 'PREVIEW-ONLY.txt'), "Native managed role preview. Remote sessions and agent service enrollment are not yet wired. Not a production controller or agent installer.`nRevision: $env:GITHUB_SHA`nRole: $role`n")
           }
       - uses: actions/cache/save@v5

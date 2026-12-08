@@ -344,6 +344,14 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
 }
 
 int main(int argc, char* argv[]) {
+  // Packaging verifies the compiled role without opening a GUI, touching TPM,
+  // connecting to a server or starting any service.
+  if (argc == 2 && std::strcmp(argv[1], "--managed-build-info") == 0) {
+    std::cout << "{\"managed\":" << (crossdesk::managed::IsManaged() ? "true" : "false")
+              << ",\"role\":" << static_cast<int>(crossdesk::managed::kBuildRole)
+              << "}\n";
+    return 0;
+  }
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   if (argc == 2 && std::strcmp(argv[1], "--autostart-migrate") == 0) {
     crossdesk::PathManager paths(crossdesk::managed::ApplicationName());

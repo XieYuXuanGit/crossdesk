@@ -1660,7 +1660,7 @@ void GuiApplication::InitializeUi() {
           [this] { RequestVideoPresent(); }), std::memory_order_release);
 #endif
 #if _WIN32
-  ui_->main->set_custom_titlebar(true);
+  ui_->main->set_custom_titlebar(!managed::IsManaged());
 #elif (defined(__linux__) && !defined(__OHOS__))
   ui_->main->set_custom_titlebar(use_x11_custom_titlebar_);
   ui_->main->set_wayland_titlebar(use_xwayland_gui_);
