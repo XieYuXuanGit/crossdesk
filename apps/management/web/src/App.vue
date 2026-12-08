@@ -39,6 +39,7 @@ const page = ref("devices"),
   busy = ref(false),
   loading = ref(true);
 const newName = ref(""),
+  nativePackagesAvailable = ref(false),
   showAdd = ref(false),
   downloadLink = ref(""),
   requestDevice = ref<Device | null>(null),
@@ -77,14 +78,16 @@ const actionNames: Record<string, string> = {
 const date = (value: string | null) =>
   value ? new Date(value).toLocaleString("zh-CN") : "—";
 async function refresh() {
-  const [d, r, a] = await Promise.all([
+  const [d, r, a, health] = await Promise.all([
     api<Device[]>("/devices"),
     api<Rebind[]>("/rebind-requests"),
     api<Audit[]>("/audit"),
+    api<{ native_packages_available: boolean }>("/health"),
   ]);
   devices.value = d;
   requests.value = r;
   audits.value = a;
+  nativePackagesAvailable.value = health.native_packages_available === true;
 }
 async function perform(fn: () => Promise<void>) {
   if (busy.value) return;
@@ -479,21 +482,27 @@ onMounted(async () => {
             <p class="muted">
               登录后访问自己的设备。不提供被控入口，可在多台电脑使用。
             </p>
-            <button disabled>等待 Windows 构建验收</button>
+            <a v-if="nativePackagesAvailable" href="/api/downloads/controller"
+              >下载开发版 ZIP</a
+            >
+            <button v-else disabled>等待 Windows 构建验收</button>
           </article>
           <article class="card download">
             <span class="eyebrow">AGENT</span>
             <h2>cross 被控端</h2>
-            <p>Windows x64 · 专属安装程序</p>
+            <p>Windows x64 · 专属 ZIP（含安装与卸载程序）</p>
             <p class="muted">
               需可信 TPM／vTPM。安装授权后支持无人值守，不可发起远程连接。
             </p>
-            <button disabled>等待 Windows 构建验收</button>
+            <button v-if="nativePackagesAvailable" @click="showAdd = true">
+              添加设备并生成专属链接
+            </button>
+            <button v-else disabled>等待 Windows 构建验收</button>
           </article>
         </div>
         <p class="muted">
-          当前可管理账号、设备及换机申请。Windows
-          分发、硬件证明和远控联调仍在开发，尚不可用于实际部署。
+          当前提供开发预览。下载可用不表示验收完成；真实 TPM／vTPM
+          绑定、双机远控与 UAC 仍需验证，尚不可用于正式部署。
         </p>
       </section>
     </main>
@@ -532,7 +541,12 @@ onMounted(async () => {
     >
       <h2 id="link-title">专属链接已生成</h2>
       <p>链接仅在此显示一次，请妥善保存。首次激活成功的电脑将绑定该设备。</p>
-      <p class="notice">Windows 安装包尚未就绪，当前链接暂不能下载。</p>
+      <p v-if="!nativePackagesAvailable" class="notice">
+        Windows 安装包尚未就绪，当前链接暂不能下载。
+      </p>
+      <p v-else class="notice">
+        此链接提供开发版安装包。激活前可重复下载，首次成功激活后链接失效；请仅交给指定设备的使用者。
+      </p>
       <label
         >下载链接<input
           :value="downloadLink"

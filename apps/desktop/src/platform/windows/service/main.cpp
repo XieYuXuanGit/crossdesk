@@ -43,6 +43,10 @@ int main(int argc, char* argv[]) {
   }
 
   std::string command = argv[1];
+  if (crossdesk::managed::kBuildRole == crossdesk::managed::BuildRole::Agent && command == "--managed-status") {
+    std::cout << crossdesk::QueryCrossDeskService("managed-status") << std::endl;
+    return 0;
+  }
   if (crossdesk::managed::kBuildRole == crossdesk::managed::BuildRole::Agent && command == "--managed-purge-local") {
     if (!crossdesk::IsLocalSystemProcess()) return 1;
     try {

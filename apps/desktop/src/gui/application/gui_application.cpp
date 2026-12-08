@@ -1548,10 +1548,10 @@ void GuiApplication::InitializeManagedUi() {
     const auto path = platform::SiblingExecutablePath(L"cross-platform.json");
     std::ifstream input(path, std::ios::binary);
     if (!input) throw std::runtime_error("DEPLOYMENT_CONFIG_MISSING");
-    std::array<char, 128 * 1024 + 1> buffer{};
+    std::array<char, 256 * 1024 + 1> buffer{};
     input.read(buffer.data(), buffer.size());
     const auto size = input.gcount();
-    if (size <= 0 || size > 128 * 1024) throw std::runtime_error("INVALID_DEPLOYMENT");
+    if (size <= 0 || size > 256 * 1024) throw std::runtime_error("INVALID_DEPLOYMENT");
     const auto config = nlohmann::json::parse(buffer.data(), buffer.data() + size);
     if (config.at("version") != 1) throw std::runtime_error("INVALID_DEPLOYMENT");
     ui_->managed_api = std::make_shared<managed::ControllerAPI>(managed::Deployment{

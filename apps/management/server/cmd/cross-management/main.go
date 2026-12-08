@@ -99,7 +99,21 @@ func run() error {
 		}
 		ice.CredentialTTL = time.Duration(n) * time.Second
 	}
-	app, e := platform.New(db, platform.Config{Origin: origin, SigningKey: ed25519.NewKeyFromSeed(seed), EKRoots: roots, ICE: ice})
+	var packages *platform.NativePackages
+	if directory := os.Getenv("CROSS_NATIVE_PACKAGES_DIR"); directory != "" {
+		packages, e = platform.LoadNativePackages(directory)
+		if e != nil {
+			return errors.New("native distribution package validation failed")
+		}
+	}
+	var clientCA []byte
+	if file := os.Getenv("CROSS_CLIENT_CA_FILE"); file != "" {
+		clientCA, e = os.ReadFile(file)
+		if e != nil {
+			return errors.New("client CA file unavailable")
+		}
+	}
+	app, e := platform.New(db, platform.Config{Origin: origin, SigningKey: ed25519.NewKeyFromSeed(seed), EKRoots: roots, ICE: ice, NativePackages: packages, ClientTLSCAPEM: string(clientCA)})
 	if e != nil {
 		return e
 	}

@@ -32,10 +32,12 @@ import (
 var schema string
 
 type Config struct {
-	Origin     string
-	SigningKey ed25519.PrivateKey
-	EKRoots    *x509.CertPool
-	ICE        ICEConfig
+	Origin         string
+	SigningKey     ed25519.PrivateKey
+	EKRoots        *x509.CertPool
+	ICE            ICEConfig
+	NativePackages *NativePackages
+	ClientTLSCAPEM string
 }
 type Server struct {
 	DB      *pgxpool.Pool
@@ -98,13 +100,19 @@ func New(db *pgxpool.Pool, cfg Config) (*Server, error) {
 	if len(cfg.SigningKey) != ed25519.PrivateKeySize {
 		return nil, errors.New("persistent Ed25519 signing key required")
 	}
+	if cfg.NativePackages != nil && u.Scheme != "https" {
+		return nil, errors.New("native distributions require an HTTPS platform origin")
+	}
+	if len(cfg.ClientTLSCAPEM) > 128*1024 || (cfg.ClientTLSCAPEM != "" && !x509.NewCertPool().AppendCertsFromPEM([]byte(cfg.ClientTLSCAPEM))) {
+		return nil, errors.New("invalid native client CA bundle")
+	}
 	s := &Server{DB: db, cfg: cfg, mux: http.NewServeMux()}
 	s.signal = newSignalHub(s)
 	s.route("GET /api/health", func(w http.ResponseWriter, r *http.Request) error {
 		if err := db.Ping(r.Context()); err != nil {
 			return unavailable("DATABASE_UNAVAILABLE")
 		}
-		return respond(w, 200, map[string]any{"status": "ok", "tpm_trust_configured": cfg.EKRoots != nil, "native_clients_ready": false})
+		return respond(w, 200, map[string]any{"status": "ok", "tpm_trust_configured": cfg.EKRoots != nil, "native_clients_ready": false, "native_packages_available": cfg.NativePackages != nil})
 	})
 	s.route("POST /api/auth/register", s.register)
 	s.route("POST /api/auth/login", s.login)
@@ -451,18 +459,27 @@ func (s *Server) auditList(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 200, out)
 }
 func (s *Server) controllerDownload(w http.ResponseWriter, r *http.Request) error {
-	return unavailable("CONTROLLER_BUILD_PENDING")
+	if s.cfg.NativePackages == nil {
+		return unavailable("CONTROLLER_BUILD_PENDING")
+	}
+	return serveNativeBundle(w, s.cfg.NativePackages.controller, "cross-platform.json", s.nativeConfiguration())
 }
 func (s *Server) agentDownload(w http.ResponseWriter, r *http.Request) error {
 	var id string
-	e := s.DB.QueryRow(r.Context(), `SELECT id FROM platform_devices WHERE enrollment_hash=$1 AND status='pending'`, digest(r.PathValue("token"))).Scan(&id)
+	var generation int64
+	e := s.DB.QueryRow(r.Context(), `SELECT id,generation FROM platform_devices WHERE enrollment_hash=$1 AND status='pending'`, digest(r.PathValue("token"))).Scan(&id, &generation)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return notFound
 	}
 	if e != nil {
 		return e
 	}
-	return unavailable("AGENT_BUILD_PENDING")
+	if s.cfg.NativePackages == nil {
+		return unavailable("AGENT_BUILD_PENDING")
+	}
+	request := map[string]any{"operation": "enroll", "config": s.nativeConfiguration(), "token": r.PathValue("token")}
+	binding := map[string]any{"version": 1, "device_id": id, "generation": generation, "request": request}
+	return serveNativeBundle(w, s.cfg.NativePackages.agent, "enrollment.json", binding)
 }
 
 // Grants are canonical JSON payloads with a detached Ed25519 signature; clients

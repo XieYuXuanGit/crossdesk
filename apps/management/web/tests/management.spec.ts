@@ -75,5 +75,29 @@ test("registration, own-device management, admin-only rebind and account isolati
   await expect(
     page.getByRole("button", { name: "等待 Windows 构建验收" }),
   ).toHaveCount(2);
+  // UI capability is separate from completed hardware/remote acceptance.
+  // Archive contents and per-device credentials are covered against the real API.
+  await page.route("**/api/health", (route) =>
+    route.fulfill({
+      json: {
+        status: "ok",
+        native_packages_available: true,
+        native_clients_ready: false,
+      },
+    }),
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "客户端下载", exact: true }).click();
+  await expect(
+    page.getByRole("link", { name: "下载开发版 ZIP" }),
+  ).toHaveAttribute("href", "/api/downloads/controller");
+  await page.getByRole("button", { name: "添加设备并生成专属链接" }).click();
+  await page.getByLabel("设备名称").fill("专属分发预览");
+  await page.getByRole("button", { name: "创建专属链接" }).click();
+  await expect(page.getByRole("dialog")).toContainText("激活前可重复下载");
+  await expect(page.getByRole("dialog")).toContainText(
+    "首次成功激活后链接失效",
+  );
+  await page.getByRole("button", { name: "已保存，关闭" }).click();
   await page.getByRole("button", { name: "退出登录" }).click();
 });

@@ -18,17 +18,39 @@
 - 主控/被控固定编译角色与原生预览界面，隔离配置和单实例状态，禁用旧公共信令、密码、LAN、CLI/MCP 入口。Windows 完整构建由独立工作流验证。
 - 私有 ICE 配置与 Coturn 短期凭据；未配置服务器时只使用主机候选，不回退公共服务器。
 
-## 尚未完成，不能据此宣称三端可用
+## 原生接入与验收状态
 
-- 管理版原生端的可用远控链路；当前界面只有主控登录/设备列表与被控预览说明，远控连接尚未开放。
-- TPM 激活组件与现有 Windows 服务 IPC 的集成、安装／卸载及管理员重新绑定的端侧流程。
-- 将已验证的 C++ 协议接入实际信令回调、媒体和输入授权门控；真实 TURN 中继与媒体兼容性验收。
-- Windows 原生端产生的在线状态、实际远控连接、服务断网时已有媒体会话的行为。
-- 可用于分发的主控 ZIP 与每设备被控安装包。
-- Windows 云电脑上的 TPM/vTPM 信任链、重启无人值守、UAC 和双机回归验收。
+- 主控的登录、设备列表、连接按钮已经接入私有信令与双向持钥证明；未授权媒体、输入与文件事件被拦截。
+- 被控已接入独立 `crossAgentService`、SYSTEM 身份组件和受保护安装目录；状态窗口可查看激活错误、停止服务和启动卸载。
+- MiniRTC 管理版补丁保留已经授权的媒体会话，不因信令连接中断主动清空；真实断网、TURN 和 UAC 行为仍需双机验证。
+- Windows 工作流编译两个固定角色，检查退出码，生成主控便携 ZIP 与被控安装 ZIP，并运行安装/更新/停止/卸载回归。只有对应提交的工作流成功，才能算该版本构建通过。
+- 被控 SYSTEM 进程不提供用户文件或剪贴板访问。此版本重点是账号授权、画面、输入和 UAC；用户会话文件/剪贴板桥接尚未接入。
 
-下载接口目前返回明确的 `*_BUILD_PENDING`，不返回旧通用客户端。连接许可 API 和 `/api/signal` 已实现；拿到许可不等于已具备可用的 Windows 远控客户端。
-`/api/health` 中 `native_clients_ready=false`。新创建设备只产生待激活记录，并不表示已经安装或绑定。
+尚未完成的实机验收：可信 TPM/vTPM 正向激活、复制拒绝、管理版实际远控和 UAC、重启无人登录、断网保持和真实 TURN。当前两台云电脑都没有 TPM/vTPM，不能完成强制 TPM 的正向验收。
+`/api/health` 中 `native_clients_ready=false`；新创建设备只产生待激活记录，不表示已经安装或绑定。
+
+## Windows 开发分发
+
+从对应提交成功的 **Managed Windows native preview** 工作流下载 `managed-distribution-<commit>`。
+其中 `controller.zip` 可自由分发；`agent.zip` 是无激活凭据的基础包，首次安装必须从管理平台的设备专属链接下载。
+在 HTTPS 管理服务启动前设置：
+
+```sh
+export CROSS_NATIVE_PACKAGES_DIR='/private/path/managed-distribution'
+# 仅在使用内部 CA 时设置；必须是部署者独立信任的公开 CA PEM：
+export CROSS_CLIENT_CA_FILE='/private/path/client-trusted-ca.pem'
+```
+
+服务启动时校验 ZIP 路径、角色、版本一致性、文件清单与 SHA-256；不合格则拒绝启动。
+未配置目录时下载接口返回 `*_BUILD_PENDING`。配置后 `native_packages_available=true`，管理页面显示“下载开发版”；不改变 `native_clients_ready=false`。
+主控 ZIP 添加公开平台地址、签名公钥和可选 TLS CA，不含账号；被控 ZIP 按链接添加设备 ID、世代及待激活令牌。
+下载不消耗激活次数；成功激活、停用或重新发放后旧链接失效。下载响应禁止缓存，不将专属包暂存磁盘。
+
+被控解压后双击 `install-agent.cmd`，经管理员授权安装无人值守服务，默认优先非 C 盘。
+状态窗口关闭不会停止服务；“停止服务”禁用自动启动，“卸载”移除服务并清理 SYSTEM 持有的自有 TPM 密钥。
+程序更新使用新的基础 `agent.zip`，提权执行 `install-agent.ps1 -InstallDirectory "D:\cross-agent"`，保留原绑定。
+更新中断时服务保持停止，重新执行同一完整包。不要混用不同版本的服务、主程序与辅助 DLL。
+这些 ZIP 是未完成实机验收的开发构建，不是正式发行版；安装成功不等于 TPM 激活成功。
 
 ## 本机启动
 
@@ -81,7 +103,7 @@ Vite 把 `/api` 转发到 127.0.0.1:8080，保持同源 Cookie 与来源校验�
 - `activate`：使用 AK 解开服务端凭据挑战。
 - `sign`：使用指定 cross 业务密钥签署挑战（SHA-256 / RSA PKCS#1 v1.5）。
 
-桥接程序还未接入现有 crossService，不能单独作为被控端运行。
+身份组件已由管理版 crossAgentService 的 SYSTEM 宿主调用；独立桥接程序用于诊断，不是完整被控端。
 调用方必须保护 AK 引用、设备世代与配置，限制服务 IPC，并禁止记录激活响应、会话令牌及密码。
 
 ## 验证
@@ -128,9 +150,9 @@ npm run test:e2e
 详见 ../../docs/managed-platform/protocol.md。
 
 当前信令与 API 同进程、单实例部署；不支持直接横向多实例扩容。
-实例内停用/重发立即移除信令路由；客户端真实媒体断开仍依赖后续端上集成。
+实例内停用/重发立即移除信令路由并通知在线原生端退出；真实媒体断开的实机验收仍待完成。
 数据库不可达时不创建新会话，已授权路由不依赖数据库逐帧转发。
-TURN 和原生端未接入前，不宣称任意公网两机均可远控。
+未完成实际 TURN 与原生端双机验收前，不宣称任意公网两机均可远控。
 
 直接 HTTPS 可设置 `CROSS_LISTEN=0.0.0.0:8443`、`CROSS_ORIGIN=https://your-host:8443`、
 `CROSS_TLS_CERT_FILE`、`CROSS_TLS_KEY_FILE`。证书必须被分发客户端信任并匹配主机名；
@@ -147,7 +169,7 @@ TURN 和原生端未接入前，不宣称任意公网两机均可远控。
 ## Windows 激活服务组件
 
 `cross-agent-identity.exe` 仅允许 LocalSystem 调用。它接收单次 stdin JSON，输出一次 JSON 结果，
-必须由受保护安装目录中的服务通过可信子进程管道调用；尚未接入现有 crossService。
+由受保护安装目录中的管理版 SYSTEM 宿主通过有界子进程管道调用；与独立版 crossService 隔离。
 
 - `operation=enroll`：提供 `config`（version=1、platform_origin、platform_key、可选 tls_ca_pem）、token、可选 intermediates。
 - `operation=login`：提供当前信令实例的 `peer_key`（Ed25519 公钥，小写 hex）。

@@ -2,7 +2,7 @@ name: Managed Windows native preview
 on:
   push:
     branches: [feature/managed-platform]
-    paths: ['apps/desktop/**', 'libs/managed/**', 'deps/patches/**', 'scripts/prepare_managed_sdk.py', 'xmake.lua', '.github/scripts/managed-native-config.lua', '.github/workflows/managed-native.yml']
+    paths: ['apps/desktop/**', 'apps/management/distribution/**', 'apps/management/scripts/package_native.py', 'apps/management/scripts/test_native_install.ps1', 'libs/managed/**', 'deps/patches/**', 'scripts/prepare_managed_sdk.py', 'xmake.lua', '.github/scripts/managed-native-config.lua', '.github/workflows/managed-native.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -72,6 +72,20 @@ jobs:
             $manifest | ConvertTo-Json | Set-Content (Join-Path $out 'manifest.json') -Encoding utf8
             [IO.File]::WriteAllText((Join-Path $out 'PREVIEW-ONLY.txt'), "Managed native development build. Transport and SYSTEM agent integration require real dual-device TPM/UAC acceptance. Not production-ready; do not deploy as an accepted release.`nRevision: $env:GITHUB_SHA`nRole: $role`n")
           }
+      - name: Package verified native development distributions
+        shell: pwsh
+        run: |
+          python apps/management/scripts/package_native.py --staging "$env:RUNNER_TEMP/managed-native" --output "$env:RUNNER_TEMP/managed-distribution"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify install, update, stop and uninstall using real role binaries
+        shell: powershell
+        run: ./apps/management/scripts/test_native_install.ps1 -Distribution "$env:RUNNER_TEMP/managed-distribution"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: managed-distribution-${{ github.sha }}
+          path: ${{ runner.temp }}/managed-distribution
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/cache/save@v5
         if: always() && steps.native-deps.outputs.cache-hit != 'true'
         with:

@@ -38,6 +38,9 @@ PathManager::PathManager(const std::string& app_name) : app_name_(app_name) {
 }
 
 std::filesystem::path PathManager::GetConfigPath() {
+  // The installed agent executable directory is administrator-owned. Its
+  // ordinary-user status window must never need write access to service code.
+  if (app_name_ == "cross-agent") return platform::GetConfigPath(app_name_);
 #if CROSSDESK_PORTABLE
   return app_name_ == "cross" ? GetPortableRootPath() / "data"
                               : GetPortableRootPath() / "data" / app_name_;
@@ -47,6 +50,7 @@ std::filesystem::path PathManager::GetConfigPath() {
 }
 
 std::filesystem::path PathManager::GetCachePath() {
+  if (app_name_ == "cross-agent") return platform::GetCachePath(app_name_);
 #if CROSSDESK_PORTABLE
   return app_name_ == "cross" ? GetPortableRootPath() / "data"
                               : GetPortableRootPath() / "data" / app_name_;
@@ -56,6 +60,7 @@ std::filesystem::path PathManager::GetCachePath() {
 }
 
 std::filesystem::path PathManager::GetLogPath() {
+  if (app_name_ == "cross-agent") return platform::GetLogPath(app_name_);
 #if CROSSDESK_PORTABLE
   return app_name_ == "cross" ? GetPortableRootPath() / "logs"
                               : GetPortableRootPath() / "logs" / app_name_;
