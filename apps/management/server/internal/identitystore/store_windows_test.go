@@ -58,6 +58,18 @@ func TestSystemIdentityStorage(t *testing.T) {
 	if err := Save(make([]byte, 256*1024+1)); err == nil {
 		t.Fatal("oversized state accepted")
 	}
+	if err := Remove(); err != nil {
+		t.Fatal(err)
+	}
+	if exists, err := Exists(); err != nil || exists {
+		t.Fatal("identity removal failed", err)
+	}
+	if err := Remove(); err != nil {
+		t.Fatal("idempotent removal failed", err)
+	}
+	if err := Save([]byte(`{"test":"replacement"}`)); err != nil {
+		t.Fatal(err)
+	}
 	// Simulate an accidentally relaxed ACL on our test file; it must fail closed.
 	sd, err := windows.SecurityDescriptorFromString("O:SYG:SYD:P(A;;FA;;;SY)(A;;FR;;;BA)")
 	if err != nil {
@@ -76,6 +88,9 @@ func TestSystemIdentityStorage(t *testing.T) {
 	if err = Save([]byte("replacement")); err == nil {
 		t.Fatal("unsafe destination silently adopted")
 	}
+	if err = Remove(); err == nil {
+		t.Fatal("unsafe identity removed without validation")
+	}
 	if err = os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
@@ -89,5 +104,8 @@ func TestSystemIdentityStorage(t *testing.T) {
 	}
 	if _, err = Read(); err == nil || err.Error() != "IDENTITY_REPARSE_PATH_REJECTED" {
 		t.Fatalf("reparse path accepted: %v", err)
+	}
+	if err = Remove(); err == nil {
+		t.Fatal("reparse identity removed without validation")
 	}
 }

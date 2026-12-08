@@ -67,6 +67,7 @@
 #include "runtime/privacy_control_state.h"
 #if _WIN32
 #include <windows.h>
+#include <shellapi.h>
 
 #include "platform/windows/gui/folder_dialog.h"
 #include "platform/windows/executable_path.h"
@@ -1260,6 +1261,8 @@ struct GuiApplication::SlintUi {
     std::optional<managed::PreparedConnection> connection;
   };
   std::future<ManagedResult> managed_task;
+  std::future<std::string> managed_status_task;
+  std::chrono::steady_clock::time_point managed_status_next{};
 
   ~SlintUi() {
 #if (defined(__linux__) && !defined(__OHOS__)) && !defined(__APPLE__)
@@ -1515,6 +1518,29 @@ void GuiApplication::InitializeManagedUi() {
   for (const auto& window : {ui_->main, ui_->wall})
     window->set_managed_role(static_cast<int>(managed::kBuildRole));
   ui_->main->on_managed_exit([this] { exit_ = true; });
+#ifdef _WIN32
+  if constexpr (managed::kBuildRole == managed::BuildRole::Agent) {
+    ui_->main->on_managed_stop([this] {
+      const auto service = platform::SiblingExecutablePath(L"cross_service.exe");
+      const auto result = ShellExecuteW(nullptr, L"runas", service.c_str(),
+          L"--managed-disable", service.parent_path().c_str(), SW_HIDE);
+      if (reinterpret_cast<INT_PTR>(result) <= 32)
+        ui_->main->set_managed_error("未能停止服务，请确认管理员授权。");
+    });
+    ui_->main->on_managed_uninstall([this] {
+      const auto script = platform::SiblingExecutablePath(L"uninstall-agent.ps1");
+      if (!std::filesystem::is_regular_file(script)) {
+        ui_->main->set_managed_error("此预览目录未安装卸载程序，请使用完整被控安装包。");
+        return;
+      }
+      const auto args = L"-NoProfile -ExecutionPolicy Bypass -File \"" + script.wstring() + L"\"";
+      const auto result = ShellExecuteW(nullptr, L"runas", L"powershell.exe", args.c_str(),
+          script.parent_path().c_str(), SW_SHOWNORMAL);
+      if (reinterpret_cast<INT_PTR>(result) <= 32)
+        ui_->main->set_managed_error("未能启动卸载，请确认管理员授权。");
+    });
+  }
+#endif
   if constexpr (managed::kBuildRole != managed::BuildRole::Controller) return;
 #ifdef _WIN32
   try {
@@ -1575,6 +1601,33 @@ void GuiApplication::StartManagedAction(const std::string& operation,
 }
 
 void GuiApplication::PollManagedUi() {
+#ifdef _WIN32
+  if constexpr (managed::kBuildRole == managed::BuildRole::Agent) {
+    if (!ui_) return;
+    if (ui_->managed_status_task.valid() &&
+        ui_->managed_status_task.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+      const auto status = nlohmann::json::parse(ui_->managed_status_task.get(), nullptr, false);
+      std::string message = "被控服务未安装或未运行。";
+      if (status.is_object() && status.value("enabled", nlohmann::json{}) == true) {
+        const auto error = status.value("activation_error", nlohmann::json{});
+        if (status.value("online", nlohmann::json{}) == true) message = "已连接管理平台，可接受授权远控。";
+        else if (error == "TPM_UNAVAILABLE") message = "激活被拒绝：设备没有 TPM / vTPM。";
+        else if (error == "EK_CERTIFICATE_MISSING") message = "激活被拒绝：TPM 缺少可信证明证书。";
+        else if (error.is_string() && !error.get_ref<const std::string&>().empty())
+          message = "激活或连接失败：" + error.get<std::string>();
+        else message = "正在激活或连接管理平台…";
+      }
+      ui_->main->set_managed_service_status(UiText(message));
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (!ui_->managed_status_task.valid() && now >= ui_->managed_status_next) {
+      ui_->managed_status_next = now + std::chrono::seconds(3);
+      ui_->managed_status_task = std::async(std::launch::async,
+          [] { return QueryCrossDeskService("managed-status"); });
+    }
+    return;
+  }
+#endif
   if (!ui_ || !ui_->managed_task.valid() ||
       ui_->managed_task.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
   auto result = ui_->managed_task.get();

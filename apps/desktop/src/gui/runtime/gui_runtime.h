@@ -102,6 +102,8 @@ class GuiRuntime : protected gui_detail::GuiState {
   void ConnectManaged(managed::PreparedConnection prepared,
                       std::shared_ptr<managed::ControllerAPI> api);
   void TickManagedConnections();
+  void StartManagedAgent(std::unique_ptr<managed::Session> session,
+                         const managed::Deployment& deployment);
   int ConnectTo(const std::string& remote_id, const char* password,
                 bool remember_password, bool bypass_presence_check = false,
                 bool background = false);

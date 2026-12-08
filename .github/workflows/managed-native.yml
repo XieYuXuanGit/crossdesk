@@ -33,6 +33,16 @@ jobs:
           minimum-version: '3.1.1'
       - name: Prepare managed MiniRTC transport
         run: python scripts/prepare_managed_sdk.py
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/management/server/go.mod
+          cache-dependency-path: apps/management/server/go.sum
+      - name: Build SYSTEM identity helper
+        working-directory: apps/management/server
+        shell: pwsh
+        run: |
+          go build -o "$env:RUNNER_TEMP/cross-agent-identity.exe" ./cmd/cross-agent-identity
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile both fixed roles
         shell: pwsh
         run: |
@@ -50,11 +60,17 @@ jobs:
             if ($probe.ExitCode -ne $expected) { throw "Compiled role check failed: exit=$($probe.ExitCode), expected=$expected" }
             $runtime = @('cross.exe','cross_service.exe','cross_session_helper.exe','cross_privacy_cursor_helper.exe','cross_privacy_window.dll','wgc_plugin.dll','slint_cpp.dll')
             foreach ($file in $runtime) { Copy-Item -LiteralPath (Join-Path 'build/windows/x64/release' $file) -Destination $out -ErrorAction Stop }
+            if ($role -eq 'agent') {
+              Copy-Item "$env:RUNNER_TEMP/cross-agent-identity.exe" $out -ErrorAction Stop
+              Copy-Item 'build/windows/x64/release/usbmmidd_v2' $out -Recurse -ErrorAction Stop
+              $ordinary = Start-Process -FilePath (Join-Path $out 'cross.exe') -ArgumentList '--managed-agent-host','invalid','invalid' -Wait -PassThru
+              if ($ordinary.ExitCode -ne 1) { throw 'Ordinary process entered SYSTEM-only agent host' }
+            }
             Copy-Item LICENSE (Join-Path $out 'LICENSE.txt')
             Copy-Item docs/managed-platform (Join-Path $out 'docs') -Recurse
             $manifest = [ordered]@{kind='native-role-preview'; role=$role; remote_clients_ready=$false; source_revision=$env:GITHUB_SHA; source_url="https://github.com/XieYuXuanGit/crossdesk/tree/$env:GITHUB_SHA"}
             $manifest | ConvertTo-Json | Set-Content (Join-Path $out 'manifest.json') -Encoding utf8
-            [IO.File]::WriteAllText((Join-Path $out 'PREVIEW-ONLY.txt'), "Native managed role preview. Remote sessions and agent service enrollment are not yet wired. Not a production controller or agent installer.`nRevision: $env:GITHUB_SHA`nRole: $role`n")
+            [IO.File]::WriteAllText((Join-Path $out 'PREVIEW-ONLY.txt'), "Managed native development build. Transport and SYSTEM agent integration require real dual-device TPM/UAC acceptance. Not production-ready; do not deploy as an accepted release.`nRevision: $env:GITHUB_SHA`nRole: $role`n")
           }
       - uses: actions/cache/save@v5
         if: always() && steps.native-deps.outputs.cache-hit != 'true'

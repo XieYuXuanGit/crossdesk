@@ -37,6 +37,11 @@ end
 if desktop_platform then
     includes(path.join(source_dir, "apps/desktop/xmake/options.lua"))
     setup_options_and_dependencies(build_desktop)
+    -- Service, capture helpers and GUI must agree on the managed namespace.
+    local roles = {standalone = 0, controller = 1, agent = 2}
+    local role = get_config("CROSS_MANAGED_ROLE") or "standalone"
+    if roles[role] == nil then raise("Invalid CROSS_MANAGED_ROLE") end
+    add_defines("CROSS_MANAGED_ROLE=" .. roles[role])
 end
 
 if build_desktop then

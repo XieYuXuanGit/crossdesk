@@ -11,6 +11,9 @@
 namespace crossdesk {
 
 int GuiApplication::RunUnattended(void* stop_event) {
+  if constexpr (managed::kBuildRole == managed::BuildRole::Agent)
+    return RunManagedUnattended(stop_event);
+  if constexpr (managed::IsManaged()) return 1;
   if (!stop_event || !IsLocalSystemProcess() ||
       !RepairUnattendedDirectory(false) ||
       (!IsUnattendedEnabled() && !SharedHostIdentity::GuiPresent()))

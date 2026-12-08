@@ -1,4 +1,5 @@
 #include "local_host_channel.h"
+#include "../../../common/managed_role.h"
 
 #include <sddl.h>
 #include <wtsapi32.h>
@@ -141,7 +142,8 @@ void LocalHostChannel::SetConnected(bool connected) {
 }
 
 void LocalHostChannel::Run() {
-  const auto name = L"\\\\.\\pipe\\cross.Host." + std::to_wstring(session_);
+  const auto name = (managed::kBuildRole == managed::BuildRole::Agent
+      ? L"\\\\.\\pipe\\cross.AgentHost." : L"\\\\.\\pipe\\cross.Host.") + std::to_wstring(session_);
   std::string last_auth_error;
   while (WaitForSingleObject(stop_, 0) == WAIT_TIMEOUT) {
     Handle pipe;

@@ -4,6 +4,8 @@
 #include <string>
 
 #include "service_host.h"
+#include "unattended_config.h"
+#include "managed_identity_bridge.h"
 
 namespace {
 
@@ -41,6 +43,18 @@ int main(int argc, char* argv[]) {
   }
 
   std::string command = argv[1];
+  if (crossdesk::managed::kBuildRole == crossdesk::managed::BuildRole::Agent && command == "--managed-purge-local") {
+    if (!crossdesk::IsLocalSystemProcess()) return 1;
+    try {
+      const auto result = crossdesk::RunManagedIdentity({{"operation", "remove"}});
+      return result.value("removed", false) ? 0 : 1;
+    } catch (...) { return 1; }
+  }
+  if (crossdesk::managed::kBuildRole == crossdesk::managed::BuildRole::Agent && command == "--managed-disable") {
+    if (!crossdesk::IsAdministratorProcess() || !crossdesk::SetUnattendedEnabled(false) ||
+        !crossdesk::SetCrossDeskServiceAutoStart(false)) return 1;
+    return crossdesk::StopCrossDeskService() ? 0 : 1;
+  }
   if (command == "--service") {
     return host.RunAsService();
   }

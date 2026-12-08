@@ -7,23 +7,31 @@ export component ManagedPanel inherits Rectangle {
     in property <bool> authenticated;
     in property <string> account;
     in property <string> error;
+    in property <string> service-status;
     in property <[ManagedDevice]> devices;
     callback login(string, string);
     callback refresh();
     callback logout();
     callback connect(string);
     callback close();
+    callback stop();
+    callback uninstall();
     background: #f4f7f6;
     VerticalLayout {
         padding: 24px; spacing: 16px;
         HorizontalLayout {
             Text { text: root.role == 1 ? "cross 主控端" : "cross 被控端"; font-size: 24px; font-weight: 700; color: #183c2c; }
-            Button { text: "退出程序"; clicked => { root.close(); } }
+            Button { text: root.role == 2 ? "关闭状态窗口" : "退出程序"; clicked => { root.close(); } }
         }
         Text { text: "开发预览 · 仍需完成双机验收"; color: #86632c; font-size: 13px; }
-        if root.role == 2: Text {
-            text: "此端仅用于接收授权远控。被控服务与安装激活流程仍在接入中，当前不能接受连接。";
-            wrap: word-wrap; color: #3a4e44;
+        if root.role == 2: VerticalLayout {
+            spacing: 12px;
+            Text { text: "此设备仅接收管理平台授权的远控。关闭此窗口后，已授权的被控服务仍会运行。"; wrap: word-wrap; color: #3a4e44; }
+            Text { text: root.service-status; wrap: word-wrap; color: #183c2c; }
+            HorizontalLayout {
+                Button { text: "停止服务（需管理员）"; clicked => { root.stop(); } }
+                Button { text: "卸载（需管理员）"; clicked => { root.uninstall(); } }
+            }
         }
         if root.error != "": Text { text: root.error; color: #ad4038; wrap: word-wrap; }
         if root.role == 1 && !root.authenticated: VerticalLayout {

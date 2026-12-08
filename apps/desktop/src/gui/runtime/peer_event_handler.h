@@ -105,6 +105,8 @@ private:
   std::string managed_target_;
   MiniRtcPeerPtr* managed_peer_ = nullptr;
   bool managed_login_started_ = false, managed_join_sent_ = false;
+  int64_t managed_initial_deadline_ = 0;
+  bool managed_initial_expired_ = false; // UI/host tick only.
   std::mutex managed_pending_mutex_;
   std::set<std::string> managed_failures_;
   std::map<std::string, std::vector<std::string>> managed_early_data_;

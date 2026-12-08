@@ -116,7 +116,7 @@ std::string Nonce() {
 Session::Session(std::string platform_key, Binding binding)
     : platform_key_(std::move(platform_key)), binding_(std::move(binding)) {
   Require(Decode(platform_key_, 32).size() == 32, "INVALID_PLATFORM_KEY");
-  Require(!binding_.owner_id.empty(), "OWNER_REQUIRED");
+  Require(binding_.role == Role::Agent || !binding_.owner_id.empty(), "OWNER_REQUIRED");
   if (binding_.role == Role::Agent)
     Require(!binding_.device_id.empty() && binding_.generation > 0,
             "DEVICE_BINDING_REQUIRED");
@@ -199,7 +199,8 @@ Json Session::Verify(const Json& permit, const char* audience,
 void Session::CheckGrant(const Json& c, const std::string& peer) const {
   const bool controller = binding_.role == Role::Controller;
   Require(Text(c, "role") == (controller ? "controller" : "agent") &&
-              Text(c, "owner_id") == binding_.owner_id &&
+              ((!controller && binding_.owner_id.empty()) ||
+               Text(c, "owner_id") == binding_.owner_id) &&
               Text(c, "peer_key") == peer &&
               Signal(Text(c, "signal_id"), controller),
           "GRANT_BINDING_MISMATCH");
@@ -215,6 +216,10 @@ void Session::SetGrant(const Json& grant, int64_t now) {
   admissions_.clear();
   auto c = Verify(grant, "cross-private-signal", now);
   CheckGrant(c, public_key_);
+  // The SYSTEM identity store pins deployment/device/generation, not account
+  // metadata. Learn the owner only from the first verified platform grant.
+  // It becomes immutable for all subsequent grant/ticket checks on this peer.
+  if (binding_.owner_id.empty()) binding_.owner_id = Text(c, "owner_id");
   grant_ = grant;
   claims_ = std::move(c);
   signal_id_ = Text(claims_, "signal_id");

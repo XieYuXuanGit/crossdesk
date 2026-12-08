@@ -418,14 +418,17 @@ int main(int argc, char* argv[]) {
   }
 #endif
 #ifdef _WIN32
-  if (argc > 1 && std::strcmp(argv[1], "--unattended-host") == 0) {
-    if constexpr (crossdesk::managed::IsManaged()) return 1; // Dedicated agent service entry is not installed yet.
+  if (argc > 1 && (std::strcmp(argv[1], "--unattended-host") == 0 ||
+                   std::strcmp(argv[1], "--managed-agent-host") == 0)) {
+    constexpr bool agent = crossdesk::managed::kBuildRole == crossdesk::managed::BuildRole::Agent;
+    const bool managed_entry = std::strcmp(argv[1], "--managed-agent-host") == 0;
+    if (managed_entry != agent || (crossdesk::managed::IsManaged() && !agent)) return 1;
     // Internal service entry point: never elevate an ordinary invocation into
     // a SYSTEM host, and never open the GUI or the per-user daemon here.
     if (argc != 4 || !crossdesk::IsLocalSystemProcess() ||
         !crossdesk::RepairUnattendedDirectory(false) ||
-        (!crossdesk::IsUnattendedEnabled() &&
-         !crossdesk::SharedHostIdentity::GuiPresent()))
+      (!crossdesk::IsUnattendedEnabled() &&
+         (agent || !crossdesk::SharedHostIdentity::GuiPresent())))
       return 1;
     const std::string name(argv[2]);
     if (name.rfind("Global\\crossUnattendedStop-", 0) != 0) return 1;

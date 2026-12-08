@@ -37,6 +37,7 @@ public:
   int Run(bool login_launch = false);
 #ifdef _WIN32
   int RunUnattended(void* stop_event);
+  int RunManagedUnattended(void* stop_event);
 #endif
 
 private:

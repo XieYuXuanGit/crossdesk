@@ -69,7 +69,7 @@ func run() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if req.Operation != "enroll" && req.Operation != "login" {
+	if req.Operation != "enroll" && req.Operation != "login" && req.Operation != "describe" && req.Operation != "remove" {
 		return errors.New("UNKNOWN_OPERATION")
 	}
 	unlock, e := identitystore.Lock()
@@ -78,6 +78,48 @@ func run() error {
 	}
 	defer unlock()
 	switch req.Operation {
+	case "remove":
+		exists, e := identitystore.Exists()
+		if e != nil {
+			return errors.New("IDENTITY_STORE_UNAVAILABLE")
+		}
+		if exists {
+			data, e := identitystore.Read()
+			if e != nil {
+				return errors.New("IDENTITY_STORE_UNAVAILABLE")
+			}
+			var stored storedIdentity
+			if json.Unmarshal(data, &stored) != nil || stored.State.Version != 1 || stored.State.KeyName == "" {
+				return errors.New("INVALID_IDENTITY_STATE")
+			}
+			if e = tpmidentity.DeleteOwned(stored.State.KeyName); e != nil {
+				return errors.New("TPM_IDENTITY_REMOVAL_FAILED")
+			}
+			if e = identitystore.Remove(); e != nil {
+				return errors.New("IDENTITY_REMOVAL_FAILED")
+			}
+		}
+		return json.NewEncoder(os.Stdout).Encode(map[string]bool{"removed": true})
+	case "describe":
+		data, e := identitystore.Read()
+		if e != nil {
+			return errors.New("IDENTITY_STORE_UNAVAILABLE")
+		}
+		var stored storedIdentity
+		if json.Unmarshal(data, &stored) != nil || stored.State.Version != 1 ||
+			stored.State.DeviceID == "" || stored.State.Generation < 1 || stored.State.PendingEvidence != nil ||
+			stored.State.Origin != stored.Config.Origin || stored.State.PlatformKey != stored.Config.PlatformKey {
+			return errors.New("IDENTITY_NOT_ACTIVATED")
+		}
+		client, e := managedclient.New(stored.Config)
+		if e != nil {
+			return e
+		}
+		client.Close()
+		// Only public deployment/binding information leaves the helper. Never
+		// return TPM key names, AK blobs, enrollment tokens or pending evidence.
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"config": stored.Config,
+			"device_id": stored.State.DeviceID, "generation": stored.State.Generation})
 	case "enroll":
 		client, e := managedclient.New(req.Config)
 		if e != nil {

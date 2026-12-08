@@ -154,6 +154,23 @@ func Exists() (bool, error) {
 	}
 	return e == nil, e
 }
+
+// Remove is called under Lock after deleting this installation's owned TPM
+// keys. The SYSTEM-only directory/lock stay in place to prevent pre-planting.
+func Remove() error {
+	dir, e := Directory()
+	if e != nil {
+		return e
+	}
+	path := filepath.Join(dir, "identity.json")
+	if e = validate(path); e != nil {
+		if os.IsNotExist(e) {
+			return nil
+		}
+		return e
+	}
+	return os.Remove(path)
+}
 func Save(data []byte) error {
 	if len(data) > 256*1024 {
 		return errors.New("IDENTITY_STATE_TOO_LARGE")

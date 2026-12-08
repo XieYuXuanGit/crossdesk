@@ -13,13 +13,22 @@
 #include <string>
 
 #include "secure_desktop_cursor_state.h"
+#include "../../../common/managed_role.h"
 
 namespace crossdesk {
 
 inline constexpr wchar_t kCrossDeskSessionHelperPipePrefix[] =
+#if CROSS_MANAGED_ROLE == 2
+    L"\\\\.\\pipe\\crossAgentSessionHelper-";
+#else
     L"\\\\.\\pipe\\crossSessionHelper-";
+#endif
 inline constexpr wchar_t kCrossDeskSecureInputHelperPipePrefix[] =
+#if CROSS_MANAGED_ROLE == 2
+    L"\\\\.\\pipe\\crossAgentSecureInputHelper-";
+#else
     L"\\\\.\\pipe\\crossSecureInputHelper-";
+#endif
 inline constexpr char kCrossDeskSessionHelperStatusCommand[] = "status";
 inline constexpr char kCrossDeskSecureInputKeyboardCommandPrefix[] =
     "keyboard:";
@@ -31,9 +40,17 @@ inline constexpr char kCrossDeskSecureInputCaptureStopCommand[] =
     "capture-stop";
 inline constexpr DWORD kCrossDeskSecureInputPipeBufferBytes = 16 * 1024 * 1024;
 inline constexpr wchar_t kCrossDeskSecureDesktopFrameMappingPrefix[] =
+#if CROSS_MANAGED_ROLE == 2
+    L"Global\\crossAgentSecureDesktopFrame-";
+#else
     L"Global\\crossSecureDesktopFrame-";
+#endif
 inline constexpr wchar_t kCrossDeskSecureDesktopFrameReadyEventPrefix[] =
+#if CROSS_MANAGED_ROLE == 2
+    L"Global\\crossAgentSecureDesktopFrameReady-";
+#else
     L"Global\\crossSecureDesktopFrameReady-";
+#endif
 inline constexpr uint32_t kCrossDeskSecureDesktopFrameMagic = 0x50444358;
 // Version 3 distinguishes embedded, hidden and unavailable cursor states.
 // The GUI and local session helper must be deployed together.

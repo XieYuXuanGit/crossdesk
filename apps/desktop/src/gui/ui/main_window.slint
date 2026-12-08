@@ -374,12 +374,15 @@ export component MainWindow inherits Window {
     in property <bool> managed-authenticated: false;
     in property <string> managed-account;
     in property <string> managed-error;
+    in property <string> managed-service-status;
     in property <[ManagedDevice]> managed-devices;
     callback managed-login(string, string);
     callback managed-refresh();
     callback managed-logout();
     callback managed-connect(string);
     callback managed-exit();
+    callback managed-stop();
+    callback managed-uninstall();
     title: root.window-title;
     out property <string> window-title: root.managed-role == 1 ? "cross 主控端" : root.managed-role == 2 ? "cross 被控端" : root.gallery-mode ? "cross " + GalleryStrings.texts[54] : "cross";
     icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
@@ -4181,12 +4184,15 @@ export component MainWindow inherits Window {
         role: root.managed-role; busy: root.managed-busy;
         configured: root.managed-configured; authenticated: root.managed-authenticated;
         account: root.managed-account; error: root.managed-error;
+        service-status: root.managed-service-status;
         devices: root.managed-devices;
         login(username, password) => { root.managed-login(username, password); }
         refresh => { root.managed-refresh(); }
         logout => { root.managed-logout(); }
         connect(device) => { root.managed-connect(device); }
         close => { root.managed-exit(); }
+        stop => { root.managed-stop(); }
+        uninstall => { root.managed-uninstall(); }
     }
 
 }

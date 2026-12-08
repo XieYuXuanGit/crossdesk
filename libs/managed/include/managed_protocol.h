@@ -14,6 +14,7 @@ using Json = nlohmann::json;
 enum class Role { Controller, Agent };
 struct Binding {
   Role role;
+  // Agent bootstrap may leave owner empty; the first verified grant pins it.
   std::string owner_id;
   std::string device_id;
   int64_t generation = 0;

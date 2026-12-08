@@ -98,11 +98,17 @@ func TestNativeProtocolAgainstPrivateSignaling(t *testing.T) {
 	t.Cleanup(s.Close)
 	owner, token := newUser(t, s, "nativeuser")
 	id, agentClaims, _ := activeSignalDevice(t, s, owner, token)
-	host, hostKey := nativePeer(t, s, "agent", owner, id, 1)
+	// The SYSTEM descriptor pins device/generation; account ownership is learned
+	// from the first verified platform grant, then cannot change on refresh.
+	host, hostKey := nativePeer(t, s, "agent", "", id, 1)
 	hostClaim := agentClaims
 	hostClaim.PeerKey = hostKey
 	hostGrant := testGrant(t, s, hostClaim)
 	agent := nativeLogin(t, host, ts.URL, hostGrant)
+	wrongOwner := hostClaim
+	wrongOwner.OwnerID = "different-owner"
+	wrongOwner.JTI = randomToken()
+	host.reject(map[string]any{"op": "refresh", "grant": testGrant(t, s, wrongOwner)})
 	controller, peer := nativePeer(t, s, "controller", owner, "", 0)
 	cg := permitValue(mustCall(t, s, "POST", "/api/controller/grant", token, map[string]string{"peer_key": peer}, 200))
 	control := nativeLogin(t, controller, ts.URL, cg)

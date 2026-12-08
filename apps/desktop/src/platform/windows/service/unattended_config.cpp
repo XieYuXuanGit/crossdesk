@@ -1,4 +1,5 @@
 #include "unattended_config.h"
+#include "../../../common/managed_role.h"
 
 #include <ShlObj.h>
 
@@ -7,7 +8,8 @@
 
 namespace crossdesk {
 namespace {
-constexpr wchar_t kRegistryKey[] = L"SOFTWARE\\cross\\Unattended";
+constexpr auto kRegistryKey = managed::kBuildRole == managed::BuildRole::Agent
+    ? L"SOFTWARE\\cross\\ManagedAgent" : L"SOFTWARE\\cross\\Unattended";
 std::filesystem::path KnownFolder(REFKNOWNFOLDERID id) {
   PWSTR value = nullptr;
   if (FAILED(SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &value)))
@@ -20,7 +22,8 @@ std::filesystem::path KnownFolder(REFKNOWNFOLDERID id) {
 
 std::filesystem::path UnattendedDataPath() {
   const auto base = KnownFolder(FOLDERID_ProgramData);
-  return base.empty() ? base : base / L"crossUnattended";
+  return base.empty() ? base : base / (managed::kBuildRole == managed::BuildRole::Agent
+      ? L"crossAgentRuntime" : L"crossUnattended");
 }
 
 std::filesystem::path UnattendedLogPath() {
@@ -113,7 +116,8 @@ bool PrepareUnattendedDirectoryForService(std::string* error, bool* repaired) {
 }
 
 bool WriteUnattendedStatus(const std::string& identity, bool online,
-                           DWORD session_id, std::string* diagnostic) {
+                           DWORD session_id, std::string* diagnostic,
+                           const std::string& activation_error) {
   if (diagnostic) diagnostic->clear();
   const auto root = UnattendedDataPath();
   if (root.empty()) return false;
@@ -131,6 +135,11 @@ bool WriteUnattendedStatus(const std::string& identity, bool online,
        separator == std::string::npos ? "" : identity.substr(0, separator)},
       {"password",
        separator == std::string::npos ? "" : identity.substr(separator + 1)}};
+  if constexpr (managed::kBuildRole == managed::BuildRole::Agent) {
+    status.erase("password");
+    status.erase("device_id");
+    status["activation_error"] = activation_error;
+  }
   if (unattended_detail::WritePrivateMachineFile(root, root / L"status.json", status.dump()))
     return true;
   const DWORD code = GetLastError();

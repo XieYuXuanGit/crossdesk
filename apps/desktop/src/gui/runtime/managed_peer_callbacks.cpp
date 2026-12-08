@@ -26,6 +26,7 @@ void PeerEventHandler::BindManaged(std::shared_ptr<managed::Transport> transport
   managed_grant_ = std::move(grant);
   managed_ticket_ = std::move(ticket);
   managed_target_ = std::move(target);
+  managed_initial_deadline_ = ManagedNow() + 60;
 }
 
 bool PeerEventHandler::ManagedAllowed(const std::string& remote) const {
@@ -77,6 +78,11 @@ void PeerEventHandler::ManagedReject(const std::string& remote) {
 
 std::vector<std::string> PeerEventHandler::ManagedFailures() {
   if (!managed_) return {};
+  if (!managed_target_.empty() && !managed_initial_expired_ &&
+      ManagedNow() >= managed_initial_deadline_ && !ManagedAllowed(managed_target_)) {
+    managed_initial_expired_ = true;
+    ManagedReject(managed_target_);
+  }
   auto expired = managed_->Expire(ManagedNow());
   for (const auto& remote : expired) ManagedReject(remote);
   std::lock_guard lock(managed_pending_mutex_);

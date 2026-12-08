@@ -15,13 +15,20 @@
 #include <string>
 #include <thread>
 #include <unordered_set>
+#include "../../../common/managed_role.h"
 
 namespace crossdesk {
 
+#if CROSS_MANAGED_ROLE == 2
+inline constexpr wchar_t kCrossDeskServiceName[] = L"crossAgentService";
+inline constexpr wchar_t kCrossDeskServiceDisplayName[] = L"cross Managed Agent Service";
+inline constexpr wchar_t kCrossDeskServicePipeName[] = L"\\\\.\\pipe\\crossAgentService";
+#else
 inline constexpr wchar_t kCrossDeskServiceName[] = L"crossService";
 inline constexpr wchar_t kCrossDeskServiceDisplayName[] = L"cross Service";
 inline constexpr wchar_t kCrossDeskServicePipeName[] =
     L"\\\\.\\pipe\\crossService";
+#endif
 
 class CrossDeskServiceHost {
  public:

@@ -1190,7 +1190,8 @@ void CrossDeskServiceHost::ClientProcessMonitorLoop() {
     }
     const DWORD console_session = WTSGetActiveConsoleSessionId();
     const auto action =
-        UnattendedAction((enabled || SharedHostIdentity::GuiPresent()) &&
+        UnattendedAction(managed::kBuildRole == managed::BuildRole::Agent ? enabled :
+                         (enabled || SharedHostIdentity::GuiPresent()) &&
                              SharedHostIdentity::Configured(), console_session,
                          unattended_process_ != nullptr, unattended_session_);
     if (action == UnattendedProcessAction::stop) StopUnattendedHost();
@@ -1267,7 +1268,8 @@ bool CrossDeskServiceHost::LaunchUnattendedHost(DWORD session_id) {
   wchar_t desktop[] = L"winsta0\\default";
   startup.lpDesktop = desktop;
   std::wstring command = QuoteWindowsArgument(executable.wstring()) +
-                         L" --unattended-host " +
+                         (managed::kBuildRole == managed::BuildRole::Agent
+                             ? L" --managed-agent-host " : L" --unattended-host ") +
                          QuoteWindowsArgument(event_name) + L" " +
                          QuoteWindowsArgument(lifetime_mutex_name_);
   bool created = false;
@@ -1704,7 +1706,8 @@ std::wstring CrossDeskServiceHost::GetSessionHelperPath() const {
 
 std::wstring CrossDeskServiceHost::GetSessionHelperStopEventName(
     DWORD session_id) const {
-  return L"Global\\crossSessionHelperStop-" + std::to_wstring(session_id);
+  return (managed::kBuildRole == managed::BuildRole::Agent
+      ? L"Global\\crossAgentSessionHelperStop-" : L"Global\\crossSessionHelperStop-") + std::to_wstring(session_id);
 }
 
 std::wstring CrossDeskServiceHost::GetSecureInputHelperPath() const {
@@ -1713,7 +1716,8 @@ std::wstring CrossDeskServiceHost::GetSecureInputHelperPath() const {
 
 std::wstring CrossDeskServiceHost::GetSecureInputHelperStopEventName(
     DWORD session_id) const {
-  return L"Global\\crossSecureInputHelperStop-" +
+  return (managed::kBuildRole == managed::BuildRole::Agent
+      ? L"Global\\crossAgentSecureInputHelperStop-" : L"Global\\crossSecureInputHelperStop-") +
          std::to_wstring(session_id);
 }
 
@@ -2295,6 +2299,8 @@ std::string CrossDeskServiceHost::HandleIpcCommand(const std::string& command,
   if (normalized == "ping") {
     return "{\"ok\":true,\"reply\":\"pong\"}";
   }
+  if (managed::kBuildRole == managed::BuildRole::Agent && normalized == "managed-status")
+    return ReadUnattendedStatus();
   if (normalized == "status") {
     return BuildStatusResponse(client_session_id);
   }
@@ -2434,7 +2440,8 @@ std::string CrossDeskServiceHost::BuildStatusResponse(DWORD client_session_id) {
   std::string raw_interactive_stage = ResolveInteractiveStageLocked();
   std::string interactive_stage = EscapeJsonString(raw_interactive_stage);
   std::ostringstream stream;
-  stream << "{\"ok\":true,\"service\":\"crossService\""
+  stream << "{\"ok\":true,\"service\":\"" <<
+      (managed::kBuildRole == managed::BuildRole::Agent ? "crossAgentService" : "crossService") << "\""
          << ",\"active_session_id\":" << active_session_id_
          << ",\"process_session_id\":" << process_session_id_
          << ",\"session_locked\":" << (session_locked_ ? "true" : "false")
