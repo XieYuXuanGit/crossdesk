@@ -2,10 +2,6 @@ function setup_targets()
     local managed_role = get_config("CROSS_MANAGED_ROLE") or "standalone"
     local role_numbers = {standalone = 0, controller = 1, agent = 2}
     assert(role_numbers[managed_role] ~= nil, "Invalid CROSS_MANAGED_ROLE")
-    if managed_role ~= "standalone" then
-        assert(is_plat("windows") and is_arch("x64", "x86_64"), "Managed native clients currently target Windows x64")
-        assert(not has_config("CROSSDESK_BUILD_CLI"), "Managed builds cannot include the legacy CLI")
-    end
     local crossdesk_version = get_config("CROSSDESK_VERSION") or "0.0.0"
     local version_define = "CROSSDESK_VERSION=\"" .. crossdesk_version .. "\""
     local windows_resource_defines = {
@@ -718,6 +714,14 @@ function setup_targets()
 
     target("gui")
         set_kind("object")
+        on_load(function (target)
+            if managed_role ~= "standalone" then
+                assert(target:is_plat("windows") and target:is_arch("x64", "x86_64"),
+                    "Managed native clients currently target Windows x64")
+                assert(not has_config("CROSSDESK_BUILD_CLI"),
+                    "Managed builds cannot include the legacy CLI")
+            end
+        end)
         add_defines("CROSS_MANAGED_ROLE=" .. role_numbers[managed_role], {public = true})
         add_deps("cross_managed_protocol")
         add_rules("crossdesk.about_resources")

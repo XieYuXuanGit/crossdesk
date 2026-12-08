@@ -34,7 +34,7 @@ jobs:
         shell: pwsh
         run: |
           foreach ($role in @('controller','agent')) {
-            xmake f -p windows -a x64 -m release --USE_CUDA=false --CROSSDESK_PORTABLE=true --CROSS_MANAGED_ROLE=$role -vy
+            xmake f -p windows -a x64 -m release --USE_CUDA=false --CROSSDESK_PORTABLE=true --CROSS_MANAGED_ROLE=$role -vyD
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             xmake b -vy crossdesk
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
