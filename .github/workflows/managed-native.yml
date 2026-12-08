@@ -44,6 +44,7 @@ jobs:
           go build -o "$env:RUNNER_TEMP/cross-agent-identity.exe" ./cmd/cross-agent-identity
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile both fixed roles
+        id: native-build
         shell: pwsh
         run: |
           foreach ($role in @('controller','agent')) {
@@ -73,6 +74,7 @@ jobs:
             [IO.File]::WriteAllText((Join-Path $out 'PREVIEW-ONLY.txt'), "Managed native development build. Transport and SYSTEM agent integration require real dual-device TPM/UAC acceptance. Not production-ready; do not deploy as an accepted release.`nRevision: $env:GITHUB_SHA`nRole: $role`n")
           }
       - name: Package verified native development distributions
+        id: native-package
         shell: pwsh
         run: |
           python apps/management/scripts/package_native.py --staging "$env:RUNNER_TEMP/managed-native" --output "$env:RUNNER_TEMP/managed-distribution"
@@ -81,6 +83,7 @@ jobs:
         shell: powershell
         run: ./apps/management/scripts/test_native_install.ps1 -Distribution "$env:RUNNER_TEMP/managed-distribution"
       - uses: actions/upload-artifact@v4
+        if: always() && steps.native-package.outcome == 'success'
         with:
           name: managed-distribution-${{ github.sha }}
           path: ${{ runner.temp }}/managed-distribution
@@ -92,6 +95,7 @@ jobs:
           path: D:\xmake_global\.xmake\packages
           key: managed-windows-deps-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
+        if: always() && steps.native-build.outcome == 'success'
         with:
           name: managed-native-preview-${{ github.sha }}
           path: ${{ runner.temp }}/managed-native

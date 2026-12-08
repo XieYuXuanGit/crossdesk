@@ -1,6 +1,6 @@
 cross 被控端 · 开发构建
 
-此包尚待两台具备可信 TPM / vTPM 的 Windows 电脑完成远控及 UAC 验收。
+此包尚待两台 Windows 电脑完成远控及 UAC 验收；被控机必须有可信 TPM / vTPM，主控机无需 TPM。
 不要把“安装成功”当作“激活成功”或正式验收通过。
 
 首次安装：从管理平台获取设备专属 ZIP，解压后双击 install-agent.cmd。

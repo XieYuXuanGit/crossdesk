@@ -2896,7 +2896,8 @@ bool StartCrossDeskService() {
   }
 
   SC_HANDLE service =
-      OpenServiceW(manager, kCrossDeskServiceName, SERVICE_START);
+      OpenServiceW(manager, kCrossDeskServiceName,
+                   SERVICE_START | SERVICE_QUERY_STATUS);
   if (service == nullptr) {
     DWORD error = GetLastError();
     if (error != ERROR_SERVICE_DOES_NOT_EXIST) {
@@ -2912,9 +2913,30 @@ bool StartCrossDeskService() {
     LOG_ERROR("StartServiceW failed, error={}", error);
   }
 
+  bool running = false;
+  if (success || error == ERROR_SERVICE_ALREADY_RUNNING) {
+    const ULONGLONG deadline = GetTickCount64() + 30000;
+    while (GetTickCount64() < deadline) {
+      SERVICE_STATUS_PROCESS status{};
+      DWORD bytes_needed = 0;
+      if (!QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
+                                reinterpret_cast<LPBYTE>(&status), sizeof(status),
+                                &bytes_needed)) {
+        LOG_ERROR("QueryServiceStatusEx failed, error={}", GetLastError());
+        break;
+      }
+      if (status.dwCurrentState == SERVICE_RUNNING) {
+        running = true;
+        break;
+      }
+      if (status.dwCurrentState == SERVICE_STOPPED) break;
+      Sleep(100);
+    }
+    if (!running) LOG_ERROR("Service did not reach the running state");
+  }
   CloseServiceHandle(service);
   CloseServiceHandle(manager);
-  return success || error == ERROR_SERVICE_ALREADY_RUNNING;
+  return running;
 }
 
 bool StopCrossDeskService(DWORD timeout_ms) {
@@ -2936,28 +2958,10 @@ bool StopCrossDeskService(DWORD timeout_ms) {
     return false;
   }
 
-  SERVICE_STATUS_PROCESS status{};
-  DWORD bytes_needed = 0;
-  QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
-                       reinterpret_cast<LPBYTE>(&status), sizeof(status),
-                       &bytes_needed);
-
-  if (status.dwCurrentState != SERVICE_STOPPED &&
-      status.dwCurrentState != SERVICE_STOP_PENDING) {
-    SERVICE_STATUS service_status{};
-    if (!ControlService(service, SERVICE_CONTROL_STOP, &service_status)) {
-      DWORD error = GetLastError();
-      if (error != ERROR_SERVICE_NOT_ACTIVE) {
-        LOG_ERROR("ControlService failed, error={}", error);
-        CloseServiceHandle(service);
-        CloseServiceHandle(manager);
-        return false;
-      }
-    }
-  }
-
-  DWORD deadline = GetTickCount() + timeout_ms;
-  while (GetTickCount() < deadline) {
+  const ULONGLONG deadline = GetTickCount64() + timeout_ms;
+  while (GetTickCount64() < deadline) {
+    SERVICE_STATUS_PROCESS status{};
+    DWORD bytes_needed = 0;
     if (!QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
                               reinterpret_cast<LPBYTE>(&status), sizeof(status),
                               &bytes_needed)) {
@@ -2972,9 +2976,28 @@ bool StopCrossDeskService(DWORD timeout_ms) {
       CloseServiceHandle(manager);
       return true;
     }
+    // SCM rejects STOP while the service is still starting (1052/1061).
+    // Start followed immediately by disable/update must wait for that state
+    // transition, not report failure or treat a pending stop as completion.
+    if (status.dwCurrentState != SERVICE_START_PENDING &&
+        status.dwCurrentState != SERVICE_STOP_PENDING) {
+      SERVICE_STATUS service_status{};
+      if (!ControlService(service, SERVICE_CONTROL_STOP, &service_status)) {
+        const DWORD error = GetLastError();
+        if (error != ERROR_SERVICE_NOT_ACTIVE &&
+            error != ERROR_INVALID_SERVICE_CONTROL &&
+            error != ERROR_SERVICE_CANNOT_ACCEPT_CTRL) {
+          LOG_ERROR("ControlService failed, error={}", error);
+          CloseServiceHandle(service);
+          CloseServiceHandle(manager);
+          return false;
+        }
+      }
+    }
     Sleep(200);
   }
 
+  LOG_ERROR("Service did not reach the stopped state");
   CloseServiceHandle(service);
   CloseServiceHandle(manager);
   return false;
