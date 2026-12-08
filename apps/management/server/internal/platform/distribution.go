@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type nativeManifest struct {
@@ -163,6 +164,11 @@ func (s *Server) nativeConfiguration() map[string]any {
 func serveNativeBundle(w http.ResponseWriter, bundle nativeBundle, configName string, config any) error {
 	data, e := json.Marshal(config)
 	if e != nil {
+		return e
+	}
+	// Native bundles are tens of MB. The normal API's 30-second write budget
+	// is too short on slower links; bound the entire download to ten minutes.
+	if e := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(10 * time.Minute)); e != nil && !errors.Is(e, http.ErrNotSupported) {
 		return e
 	}
 	// All archive validation happens at startup. Copy compressed immutable

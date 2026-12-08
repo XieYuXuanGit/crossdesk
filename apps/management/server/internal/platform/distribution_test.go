@@ -8,11 +8,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Small inert fixtures exercise packaging only; they cannot run or activate an agent.
@@ -131,6 +133,33 @@ func zipConfiguration(t *testing.T, raw []byte, name string) map[string]any {
 		t.Fatal("missing personalized config")
 	}
 	return config
+}
+
+func TestNativeDownloadHasSeparateWriteBudget(t *testing.T) {
+	packages := testNativePackages(t)
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if e := serveNativeBundle(w, packages.controller, "cross-platform.json", map[string]any{"version": 1}); e != nil {
+			t.Error(e)
+		}
+	}))
+	// An already-expired normal API budget must not truncate a package stream.
+	s.Config.WriteTimeout = time.Nanosecond
+	s.Start()
+	defer s.Close()
+	client := s.Client()
+	client.Timeout = 5 * time.Second
+	response, e := client.Get(s.URL)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer response.Body.Close()
+	raw, e := io.ReadAll(response.Body)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if response.StatusCode != 200 || zipConfiguration(t, raw, "cross-platform.json")["version"] != float64(1) {
+		t.Fatal("download interrupted by normal API deadline")
+	}
 }
 func TestNativeDownloadsBindOnlyOnActivation(t *testing.T) {
 	s := fixture(t)
